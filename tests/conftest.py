@@ -21,7 +21,9 @@ def app(tmp_path, monkeypatch):
     monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.delenv("VERCEL_ENV", raising=False)
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setenv("UPLOADS_PATH", str(tmp_path / "uploads"))
 
     from web import create_app
 

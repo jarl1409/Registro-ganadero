@@ -19,7 +19,7 @@
 </section>
 
 <div class="form-layout">
-  <form class="card form-card form-card--wide" method="post" action="{{ url_for('weight_edit', weight_id=weight.id) }}">
+  <form class="card form-card form-card--wide" method="post" action="{{ url_for('weight_edit', weight_id=weight.id) }}" enctype="multipart/form-data">
     {% if errors %}
     <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados antes de guardar.</div>
     {% endif %}
@@ -54,6 +54,29 @@
     <div class="field">
       <label for="edit-peso-notes">Notas <span class="field-optional">opcional</span></label>
       <textarea id="edit-peso-notes" name="notes" rows="4" maxlength="500">{{ form.notes }}</textarea>
+    </div>
+
+    <div class="field">
+      <label for="edit-peso-photo">Foto del animal <span class="field-optional">opcional</span></label>
+      <input id="edit-peso-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"
+             class="photo-input{% if errors.photo %} is-invalid{% endif %}" data-photo-input
+             {% if errors.photo %}aria-invalid="true" aria-describedby="edit-peso-photo-error"{% endif %}>
+      <div class="photo-picker">
+        <button class="btn btn--ghost btn--small" type="button" data-photo-camera>{{ icon('camera', 16) }} Tomar foto</button>
+        <button class="btn btn--ghost btn--small" type="button" data-photo-gallery>{{ icon('photo', 16) }} Galería</button>
+      </div>
+      <span class="photo-picker__status" data-photo-status aria-live="polite"></span>
+      <div class="photo-preview" data-photo-preview-wrap {% if not form.photo_url %}hidden{% endif %}>
+        <img {% if form.photo_url %}src="{{ form.photo_url }}"{% endif %} alt="Foto actual del pesaje" data-photo-preview>
+      </div>
+      {% if errors.photo %}<p class="field-error" id="edit-peso-photo-error">{{ errors.photo }}</p>{% endif %}
+      {% if form.photo_url %}
+      <label class="check-line" for="edit-peso-remove-photo">
+        <input id="edit-peso-remove-photo" type="checkbox" name="remove_photo" value="1" data-photo-remove>
+        <span>Quitar la foto actual (si no subes una nueva)</span>
+      </label>
+      {% endif %}
+      <p class="field-help">Si eliges una foto nueva, reemplaza a la anterior. Se comprime en tu teléfono antes de subirla (máx. 3 MB).</p>
     </div>
 
     <div class="form-actions">

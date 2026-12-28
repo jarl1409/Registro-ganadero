@@ -166,6 +166,35 @@
         {% endif %}
       </div>
 
+      {% if gallery %}
+      <div class="card gallery-card">
+        <div class="card-head">
+          <div>
+            <h3>Galería de evolución</h3>
+            <p class="card-sub">Fotos de los pesajes en orden de fecha para comparar su cambio físico.</p>
+          </div>
+          <span class="chip chip--neutral">{{ gallery|length }} foto{{ 's' if gallery|length != 1 }}</span>
+        </div>
+        <ol class="photo-strip">
+          {% for g in gallery %}
+          <li>
+            <a class="photo-tile" href="{{ g.photo_url }}" target="_blank" rel="noopener" data-photo-open
+               data-caption="{{ g.date|fecha }} · {{ g.kg|num(1) }} kg{% if g.operator %} · {{ g.operator }}{% endif %}">
+              <span class="photo-tile__frame">
+                <img src="{{ g.photo_url }}" alt="Foto del {{ g.date|fecha }} con {{ g.kg|num(1) }} kg" loading="lazy">
+              </span>
+              <span class="photo-tile__meta">
+                <strong>{{ g.date|fecha }}</strong>
+                <span>{{ g.kg|num(1) }} kg</span>
+              </span>
+            </a>
+          </li>
+          {% endfor %}
+        </ol>
+        <p class="gallery-hint">{{ icon('info', 15) }} Toca una foto para verla en grande.</p>
+      </div>
+      {% endif %}
+
       <div class="card card--flush">
         <div class="card-head card-head--pad">
           <div>
@@ -180,6 +209,7 @@
               <tr>
                 <th scope="col">Fecha</th>
                 <th scope="col">Peso</th>
+                <th scope="col">Foto</th>
                 <th scope="col">Diferencia</th>
                 <th scope="col">Ganancia diaria</th>
                 <th scope="col">Operador</th>
@@ -192,6 +222,16 @@
               <tr>
                 <td><strong>{{ w.date|fecha }}</strong></td>
                 <td><strong>{{ w.kg|num(1) }}</strong> <span class="cell-unit">kg</span></td>
+                <td class="cell-photo">
+                  {% if w.photo_url %}
+                  <a class="photo-thumb" href="{{ w.photo_url }}" target="_blank" rel="noopener" data-photo-open
+                     data-caption="{{ w.date|fecha }} · {{ w.kg|num(1) }} kg{% if w.operator %} · {{ w.operator }}{% endif %}">
+                    <img src="{{ w.photo_url }}" alt="Foto del pesaje del {{ w.date|fecha }}" loading="lazy" width="44" height="44">
+                  </a>
+                  {% else %}
+                  <span class="muted">—</span>
+                  {% endif %}
+                </td>
                 <td>
                   {% if w.diff is not none %}
                   <span class="delta{% if w.diff > 0 %} delta--up{% elif w.diff < 0 %} delta--down{% endif %}">{{ w.diff|signo(1) }} kg</span>
@@ -240,7 +280,7 @@
       {% if weight_errors %}
       <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los datos del pesaje.</div>
       {% endif %}
-      <form class="form" method="post" action="{{ url_for('weight_create', animal_id=animal.id) }}" id="form-peso">
+      <form class="form" method="post" action="{{ url_for('weight_create', animal_id=animal.id) }}" id="form-peso" enctype="multipart/form-data">
         <div class="form-grid">
           <div class="field">
             <label for="peso-date">Fecha <span class="req" aria-hidden="true">*</span></label>
@@ -267,6 +307,22 @@
         <div class="field">
           <label for="peso-notes">Notas <span class="field-optional">opcional</span></label>
           <textarea id="peso-notes" name="notes" rows="2" maxlength="500" placeholder="Ej.: Pesado en báscula del corral.">{{ weight_form.notes }}</textarea>
+        </div>
+        <div class="field">
+          <label for="peso-photo">Foto del animal hoy <span class="field-optional">opcional</span></label>
+          <input id="peso-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"
+                 class="photo-input{% if weight_errors.photo %} is-invalid{% endif %}" data-photo-input
+                 {% if weight_errors.photo %}aria-invalid="true" aria-describedby="peso-photo-error"{% endif %}>
+          <div class="photo-picker">
+            <button class="btn btn--ghost btn--small" type="button" data-photo-camera>{{ icon('camera', 16) }} Tomar foto</button>
+            <button class="btn btn--ghost btn--small" type="button" data-photo-gallery>{{ icon('photo', 16) }} Galería</button>
+          </div>
+          <span class="photo-picker__status" data-photo-status aria-live="polite"></span>
+          <div class="photo-preview" data-photo-preview-wrap hidden>
+            <img alt="Vista previa de la foto del pesaje" data-photo-preview>
+          </div>
+          {% if weight_errors.photo %}<p class="field-error" id="peso-photo-error">{{ weight_errors.photo }}</p>{% endif %}
+          <p class="field-help">Se comprime en tu teléfono antes de subirla (máx. 3 MB).</p>
         </div>
         <button class="btn btn--primary btn--full" type="submit">{{ icon('plus', 18) }} Guardar pesaje</button>
         <p class="form-hint">Solo se permite un pesaje por animal y día; si te equivocas, puedes editarlo después.</p>
@@ -411,6 +467,19 @@
     </aside>
   </div>
 </section>
+
+<dialog class="photo-dialog" id="photo-dialog" aria-labelledby="photo-dialog-caption">
+  <figure class="photo-dialog__figure">
+    <img alt="" data-photo-dialog-img>
+    <figcaption id="photo-dialog-caption">
+      <span data-photo-dialog-caption></span>
+      <a data-photo-dialog-link href="#" target="_blank" rel="noopener">Abrir original</a>
+    </figcaption>
+  </figure>
+  <form method="dialog" class="photo-dialog__close">
+    <button class="icon-btn" type="submit" aria-label="Cerrar foto" title="Cerrar">{{ icon('x', 18) }}</button>
+  </form>
+</dialog>
 {% endblock %}
 
 {% block scripts %}

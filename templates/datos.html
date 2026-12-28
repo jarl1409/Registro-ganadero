@@ -21,11 +21,12 @@
         <h2>Respaldo JSON</h2>
       </div>
     </div>
-    <p class="data-card__text">Incluye todos los animales (también los eliminados del listado), sus pesajes y sus vacunaciones, con fechas y marcas de tiempo originales. Es la copia más fiel para guardar o migrar.</p>
+    <p class="data-card__text">Incluye todos los animales (también los eliminados del listado), sus pesajes y sus vacunaciones, con fechas y marcas de tiempo originales. Las fotos no van dentro del archivo: cada pesaje guarda el enlace a su imagen.</p>
     <div class="data-card__summary">
       <span><strong>{{ counts.animals }}</strong> animales</span>
       <span><strong>{{ counts.weights }}</strong> pesajes</span>
       <span><strong>{{ counts.vaccinations }}</strong> vacunaciones</span>
+      {% if counts.photos %}<span><strong>{{ counts.photos }}</strong> fotos</span>{% endif %}
       {% if counts.archived %}<span><strong>{{ counts.archived }}</strong> archivados</span>{% endif %}
     </div>
     <a class="btn btn--primary" href="{{ url_for('export_backup_json') }}">{{ icon('download', 18) }} Descargar respaldo JSON</a>
@@ -51,7 +52,7 @@
       <li>
         <div>
           <strong>Pesajes</strong>
-          <span>Fecha, kg, operador y notas.</span>
+          <span>Fecha, kg, operador, notas y enlace de la foto.</span>
         </div>
         <a class="btn btn--small btn--ghost" href="{{ url_for('export_weights_csv') }}">{{ icon('download', 16) }} CSV</a>
       </li>
@@ -76,6 +77,7 @@
     <ul class="tips-list">
       <li>Descarga el respaldo JSON al terminar una jornada de pesaje o vacunación importante.</li>
       <li>Guarda una copia fuera del teléfono o computadora donde trabajas habitualmente.</li>
+      <li>Las fotos de los pesajes se almacenan por separado; si necesitas conservarlas fuera de la app, descarga las que te interesen desde su enlace.</li>
       <li>Esta aplicación no tiene inicio de sesión: cualquier persona con el enlace puede consultar y editar. Compártelo solo con tu equipo de confianza.</li>
       <li>Los animales eliminados se ocultan del listado, pero sus registros siguen en el respaldo JSON.</li>
     </ul>
@@ -93,6 +95,10 @@
       <div>
         <dt>Motor de base de datos</dt>
         <dd><span class="status-dot" aria-hidden="true"></span>{{ backend_label }}</dd>
+      </div>
+      <div>
+        <dt>Fotos de pesajes</dt>
+        <dd><span class="status-dot" aria-hidden="true"></span>{{ storage_label }} · {{ counts.photos }} foto{{ 's' if counts.photos != 1 }}</dd>
       </div>
       <div>
         <dt>Registros activos</dt>

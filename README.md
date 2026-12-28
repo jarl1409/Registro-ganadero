@@ -1,8 +1,9 @@
 # El Manantial · Cuaderno de ganado bovino
 
-Aplicación web para llevar el registro de ganado bovino: animales, pesajes y vacunaciones con fecha, ficha individual con curva de peso y ganancia diaria, recordatorios de próximas dosis, búsqueda, filtros y exportación a CSV/JSON.
+Aplicación web para llevar el registro de ganado bovino: animales, pesajes (con foto opcional y galería de evolución) y vacunaciones con fecha, ficha individual con curva de peso y ganancia diaria, recordatorios de próximas dosis, búsqueda, filtros y exportación a CSV/JSON.
 
 - **Interfaz:** español, responsive, sin dependencias de CDN (Chart.js incluido en `public/js/`).
+- **Fotos de pesajes:** opcionales, una por pesaje. El navegador las redimensiona (máx. 1600 px) y comprime a JPEG antes de subirlas (límite 3 MB). En producción se guardan en **Vercel Blob**; en la base solo se guarda su URL. En local se guardan en `instance/uploads/` y se sirven en `/medios/…`.
 - **Multiusuario sin inicio de sesión:** cada pesaje y vacunación guarda el nombre de **operador** elegido en el navegador (se almacena en `localStorage`). Por defecto: `Sin identificar`.
 - **Backend:** Flask 3 + plantillas Jinja + CSS propio.
 - **Datos:** Turso (LibSQL) en producción; SQLite local en desarrollo y pruebas.
@@ -17,7 +18,7 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-Abre <http://127.0.0.1:5000>. La base local se crea sola en `instance/ganaderia.db`.
+Abre <http://127.0.0.1:5000>. La base local se crea sola en `instance/ganaderia.db` y las fotos en `instance/uploads/`.
 
 Variables opcionales en local:
 
@@ -27,6 +28,8 @@ Variables opcionales en local:
 | `HOST` | Interfaz de escucha local (por defecto `127.0.0.1`; usa `0.0.0.0` para probar desde otro dispositivo de tu red). |
 | `FLASK_DEBUG` | `1` activa el modo depuración con recarga automática (solo desarrollo local). |
 | `DATABASE_PATH` | Ruta alternativa del archivo SQLite local. |
+| `UPLOADS_PATH` | Carpeta alternativa para fotos en local (por defecto `instance/uploads/`). |
+| `BLOB_READ_WRITE_TOKEN` | Si está definida, las fotos se suben a Vercel Blob también en local. |
 | `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` | Si ambas están definidas, la app usa Turso también en local. |
 
 ## Despliegue gratuito: Vercel + Turso
@@ -52,11 +55,15 @@ Guarda la URL (`libsql://…`) y el token. Las tablas se crean automáticamente 
 3. En **Settings → Environment Variables** añade, para Production (y Preview si quieres):
    - `TURSO_DATABASE_URL` = `libsql://…`
    - `TURSO_AUTH_TOKEN` = token de Turso
-4. Deploy. La app queda en `https://tu-proyecto.vercel.app`.
+   - `BLOB_READ_WRITE_TOKEN` = token del almacén de fotos
+4. Para las fotos: en **Storage → Blob** crea un almacén (acceso público) y conéctalo al proyecto; Vercel añade `BLOB_READ_WRITE_TOKEN` automáticamente. También se puede crear desde la CLI: `vercel blob create-store fotos --access public --yes`.
+5. Deploy. La app queda en `https://tu-proyecto.vercel.app`.
 
 Notas:
 
 - En Vercel las dos variables de Turso son **obligatorias**. Si falta alguna, la app responde `503` con una página que explica qué configurar; nunca intenta usar SQLite local en Vercel (el sistema de archivos es efímero).
+- Si falta `BLOB_READ_WRITE_TOKEN` en Vercel, la app sigue funcionando pero rechaza las subidas de fotos con un aviso; el resto de la aplicación funciona igual.
+- La columna `photo_url` de `weights` se agrega sola al arrancar en bases existentes (migración idempotente con `ALTER TABLE`).
 - Los archivos estáticos se sirven desde `public/` (Vercel los publica en su CDN y Flask los usa también en local).
 - `GET /salud` devuelve `{"status": "ok", "database": "…"}` si la base responde, o `503` si hay un problema de configuración o conexión.
 - Para redespliegues: `vercel --prod` o push a la rama conectada.
@@ -65,10 +72,11 @@ Notas:
 
 - **Panel (`/`)**: animales activos, totales de pesajes y vacunaciones, alertas de vacunas (vencidas, vencen hoy o en ≤ 30 días) y actividad reciente.
 - **Animales (`/animales`)**: filtros por estado (Activos, Vendidos, Fallecidos, Todos) y búsqueda por arete, nombre, raza o lote.
-- **Ficha del animal (`/animales/<id>`)**: datos, edad, curva de peso, ganancia total y diaria, historial de pesajes (con diferencia respecto al anterior), vacunaciones con próxima dosis, y formularios para añadir pesajes y vacunas.
+- **Ficha del animal (`/animales/<id>`)**: datos, edad, curva de peso, ganancia total y diaria, historial de pesajes (con diferencia respecto al anterior y miniatura de la foto), galería de evolución con las fotos ordenadas por fecha, visor ampliado, vacunaciones con próxima dosis, y formularios para añadir pesajes y vacunas.
+- **Fotos**: al registrar o editar un pesaje se puede tomar una foto con la cámara trasera o elegirla de la galería; es opcional. Al editarla se puede reemplazar o quitar. Al eliminar un pesaje se borra también su imagen.
 - **Reglas**: un pesaje por animal y día (editable); arete único en mayúsculas entre animales activos; una vacunación solo genera recordatorio si es la más reciente de ese producto (sin distinguir mayúsculas) y tiene próxima fecha.
 - **Eliminar**: los animales se borran de forma lógica (desaparecen del listado y su arete se puede reutilizar); sus registros siguen en el respaldo JSON. Pesajes y vacunaciones se eliminan definitivamente.
-- **Datos (`/datos`)**: descarga de `animales.csv`, `pesajes.csv`, `vacunaciones.csv` (UTF-8 con BOM, separador `;`, decimales con coma) y `respaldo.json` (copia completa).
+- **Datos (`/datos`)**: descarga de `animales.csv`, `pesajes.csv` (incluye columna `Foto (URL)`), `vacunaciones.csv` (UTF-8 con BOM, separador `;`, decimales con coma) y `respaldo.json` (copia completa; cada pesaje incluye `photo_url`).
 - **Operador**: botón «Operador» en la barra superior para cambiar el nombre guardado en ese navegador. Los formularios de pesaje y vacunación lo rellenan automáticamente.
 
 ### Endpoints útiles
@@ -80,17 +88,20 @@ Notas:
 | `GET /exportar/pesajes.csv` | Todos los pesajes. |
 | `GET /exportar/vacunaciones.csv` | Todas las vacunaciones. |
 | `GET /exportar/respaldo.json` | Respaldo completo (incluye animales archivados). |
+| `GET /medios/pesajes/…` | Fotos locales (solo desarrollo; en Vercel se sirven desde Blob). |
 
 ## Copias de seguridad
 
 - Descarga el **respaldo JSON** desde `/datos` al terminar jornadas importantes y guárdalo fuera del servidor.
 - Turso guarda copias y permite volcados con su CLI (`turso db shell ganaderia`); consulta la documentación de Turso para retención y recuperación.
+- El respaldo JSON y el CSV guardan la **URL** de cada foto, no el archivo. Las imágenes viven en Vercel Blob (plan Hobby: 1 GB, ~2.000 subidas y 10 GB de tráfico al mes incluidos); si necesitas conservarlas fuera de la app, descarga las que te interesen desde su enlace.
 - La aplicación no incluye importación de respaldos: el JSON sirve para conservar la información y migrarla con herramientas propias o la CLI de Turso.
 
 ## Seguridad y limitaciones
 
 - **No hay inicio de sesión:** cualquiera que tenga el enlace puede ver, crear, editar y eliminar registros. Compártelo solo con tu equipo de confianza. El nombre de operador es una etiqueta de trazabilidad, no una credencial.
-- Las respuestas llevan `Cache-Control: no-store`, cabeceras `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y una política CSP que solo permite recursos propios (sin scripts en línea).
+- Las respuestas llevan `Cache-Control: no-store`, cabeceras `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y una política CSP que solo permite recursos propios y, para imágenes, `data:`, `blob:` y el dominio público de Vercel Blob (sin scripts en línea). La cámara solo se usa mediante el selector nativo del navegador (`input type="file"`); la app no accede a la cámara ni al micrófono por su cuenta.
+- Las fotos se validan por su firma binaria real (JPG, PNG o WebP), no por la extensión, y tienen un máximo de 3 MB (4 MB por petición completa).
 - No hay límite de intentos ni papelera de recuperación: las eliminaciones de pesajes/vacunas son definitivas.
 - Validaciones en servidor y cliente; los formularios usan `POST` y redirección con avisos por query string (`?ok=`/`?error=`) sin cookies de sesión.
 
@@ -109,7 +120,8 @@ Las pruebas usan SQLite temporal y no necesitan Turso. El camino remoto de Turso
 ganaderia/
 ├── app.py              # Punto de entrada: exporta `app` (Vercel) y ejecuta en local
 ├── web.py              # Fábrica de Flask, rutas, validación de peticiones, exportaciones
-├── db.py               # Adaptador SQLite/Turso, esquema y consultas
+├── db.py               # Adaptador SQLite/Turso, esquema, migración y consultas
+├── storage.py          # Fotos: Vercel Blob (REST) en producción, archivos locales en desarrollo
 ├── domain.py           # Reglas de negocio, métricas, recordatorios y filtros Jinja
 ├── templates/          # Vistas Jinja
 ├── public/             # CSS, JS, Chart.js y favicon (servidos como estáticos)

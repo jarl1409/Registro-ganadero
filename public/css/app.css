@@ -1333,6 +1333,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 }
 
 .table-wrap {
+  position: relative;
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -2272,6 +2273,270 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 }
 
 /* --------------------------------------------------------------------------
+   Fotos de pesajes
+   -------------------------------------------------------------------------- */
+
+.field .photo-input {
+  padding: 8px 10px;
+  background: var(--surface-2);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.field .photo-input::file-selector-button {
+  margin-right: 10px;
+  padding: 7px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--aqua-dark);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.photo-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.photo-picker .btn {
+  min-height: 34px;
+  padding: 6px 11px;
+}
+
+.photo-picker__status {
+  display: block;
+  color: var(--muted);
+  font-size: 0.73rem;
+  line-height: 1.4;
+}
+
+.photo-picker__status:empty {
+  display: none;
+}
+
+.photo-preview {
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+}
+
+.photo-preview[hidden] {
+  display: none;
+}
+
+.photo-preview img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  border-radius: 9px;
+  object-fit: cover;
+}
+
+.field .check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 0.79rem;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.field .check-line input {
+  flex-shrink: 0;
+  width: 16px;
+  min-height: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--aqua);
+}
+
+.gallery-card {
+  padding: 21px 24px 17px;
+}
+
+.photo-strip {
+  display: flex;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 2px 2px 10px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.photo-strip li {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
+.photo-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 132px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.photo-tile__frame {
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-3);
+  box-shadow: var(--shadow-soft);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.photo-tile:hover .photo-tile__frame {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 22px -16px rgba(8, 63, 74, 0.55);
+}
+
+.photo-tile__frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.25s ease;
+}
+
+.photo-tile:hover .photo-tile__frame img {
+  transform: scale(1.04);
+}
+
+.photo-tile__meta {
+  display: flex;
+  flex-direction: column;
+  padding-inline: 2px;
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.photo-tile__meta strong {
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.photo-tile__meta span {
+  color: var(--muted);
+}
+
+.gallery-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.cell-photo {
+  width: 64px;
+}
+
+.photo-thumb {
+  display: inline-block;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-3);
+  vertical-align: middle;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.photo-thumb:hover {
+  transform: scale(1.05);
+  box-shadow: 0 6px 14px -8px rgba(8, 63, 74, 0.55);
+}
+
+.photo-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-dialog {
+  width: min(920px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px);
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: #071e24;
+  color: #f2fbfb;
+  box-shadow: 0 30px 70px -24px rgba(3, 20, 24, 0.8);
+  overflow: hidden;
+}
+
+.photo-dialog::backdrop {
+  background: rgba(4, 22, 27, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.photo-dialog__figure {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.photo-dialog__figure img {
+  display: block;
+  width: 100%;
+  max-height: calc(100vh - 150px);
+  background: #03151a;
+  object-fit: contain;
+}
+
+.photo-dialog__figure figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 12px 16px;
+  font-size: 0.84rem;
+}
+
+.photo-dialog__figure figcaption a {
+  color: #9fe3e8;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.photo-dialog__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.photo-dialog__close .icon-btn {
+  border-color: rgba(242, 251, 251, 0.25);
+  background: rgba(7, 30, 36, 0.72);
+  color: #f2fbfb;
+}
+
+.photo-dialog__close .icon-btn:hover {
+  border-color: #0e7582;
+  background: #0e7582;
+  color: #ffffff;
+}
+
+/* --------------------------------------------------------------------------
    Pie
    -------------------------------------------------------------------------- */
 
@@ -2547,6 +2812,18 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 
   .chart-wrap {
     height: 260px;
+  }
+
+  .gallery-card {
+    padding: 18px 16px 14px;
+  }
+
+  .photo-tile {
+    width: 118px;
+  }
+
+  .photo-dialog {
+    width: calc(100vw - 16px);
   }
 
   .data-card {

@@ -125,6 +125,250 @@
     }
   }
 
+  /* Fotos de pesajes: cámara/galería, compresión en el navegador y visor. */
+  var PHOTO_MAX_SIDE = 1600;
+  var PHOTO_QUALITY = 0.82;
+  var PHOTO_MAX_BYTES = 3 * 1024 * 1024;
+  var PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+  function loadImageElement(file) {
+    return new Promise(function (resolve, reject) {
+      var url = window.URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        window.URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = function () {
+        window.URL.revokeObjectURL(url);
+        reject(new Error("No se pudo leer la imagen."));
+      };
+      img.src = url;
+    });
+  }
+
+  function loadBitmap(file) {
+    if (typeof window.createImageBitmap === "function") {
+      return window.createImageBitmap(file, { imageOrientation: "from-image" })
+        .catch(function () {
+          return loadImageElement(file);
+        });
+    }
+    return loadImageElement(file);
+  }
+
+  function compressPhoto(file) {
+    return loadBitmap(file).then(function (source) {
+      var width = source.width || source.naturalWidth || 0;
+      var height = source.height || source.naturalHeight || 0;
+      if (!width || !height) {
+        throw new Error("La imagen no tiene dimensiones válidas.");
+      }
+      var scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(width, height));
+      var targetWidth = Math.max(1, Math.round(width * scale));
+      var targetHeight = Math.max(1, Math.round(height * scale));
+      var canvas = document.createElement("canvas");
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      var ctx = canvas.getContext("2d");
+      if (!ctx) {
+        throw new Error("El navegador no permite procesar la imagen.");
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, targetWidth, targetHeight);
+      ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
+      if (typeof source.close === "function") {
+        source.close();
+      }
+      return new Promise(function (resolve, reject) {
+        canvas.toBlob(
+          function (blob) {
+            if (blob) {
+              resolve(blob);
+            } else {
+              reject(new Error("No se pudo comprimir la imagen."));
+            }
+          },
+          "image/jpeg",
+          PHOTO_QUALITY
+        );
+      });
+    });
+  }
+
+  function photoScope(input) {
+    return input.closest("form") || document;
+  }
+
+  function photoStatus(input, text) {
+    var status = photoScope(input).querySelector("[data-photo-status]");
+    if (status) {
+      status.textContent = text || "";
+    }
+  }
+
+  function showPhotoPreview(input, src) {
+    var scope = photoScope(input);
+    var wrap = scope.querySelector("[data-photo-preview-wrap]");
+    var img = scope.querySelector("[data-photo-preview]");
+    var previous = input.dataset.previewObjectUrl || "";
+    if (previous && window.URL && window.URL.revokeObjectURL) {
+      window.URL.revokeObjectURL(previous);
+      delete input.dataset.previewObjectUrl;
+    }
+    if (src) {
+      if (img) {
+        img.src = src;
+      }
+      if (wrap) {
+        wrap.hidden = false;
+      }
+      return;
+    }
+    if (wrap) {
+      wrap.hidden = true;
+    }
+    if (img) {
+      img.removeAttribute("src");
+    }
+  }
+
+  function setupPhotoPickers() {
+    var inputs = document.querySelectorAll("input[data-photo-input]");
+    for (var i = 0; i < inputs.length; i += 1) {
+      (function (input) {
+        var scope = photoScope(input);
+        var camera = scope.querySelector("[data-photo-camera]");
+        var gallery = scope.querySelector("[data-photo-gallery]");
+        var remove = scope.querySelector("[data-photo-remove]");
+
+        if (camera) {
+          camera.addEventListener("click", function () {
+            input.setAttribute("capture", "environment");
+            input.click();
+          });
+        }
+        if (gallery) {
+          gallery.addEventListener("click", function () {
+            input.removeAttribute("capture");
+            input.click();
+          });
+        }
+        if (remove) {
+          remove.addEventListener("change", function () {
+            photoStatus(
+              input,
+              remove.checked ? "Se quitará la foto actual al guardar." : ""
+            );
+          });
+        }
+
+        input.addEventListener("change", function () {
+          var file = input.files && input.files[0];
+          if (!file) {
+            return;
+          }
+          if (remove) {
+            remove.checked = false;
+          }
+          if (file.type && PHOTO_TYPES.indexOf(file.type) === -1) {
+            input.value = "";
+            showPhotoPreview(input, "");
+            photoStatus(input, "Formato no admitido. Usa JPG, PNG o WebP.");
+            return;
+          }
+
+          photoStatus(input, "Optimizando foto…");
+          compressPhoto(file)
+            .then(function (blob) {
+              if (blob.size > PHOTO_MAX_BYTES) {
+                throw new Error("La foto comprimida sigue siendo demasiado grande.");
+              }
+              var baseName = (file.name || "foto").replace(/\.[^.]+$/, "");
+              var output;
+              try {
+                output = new File([blob], baseName + ".jpg", { type: "image/jpeg" });
+              } catch (error) {
+                output = blob;
+              }
+              try {
+                var transfer = new DataTransfer();
+                transfer.items.add(output);
+                input.files = transfer.files;
+              } catch (error) {
+                /* Navegador antiguo: se enviará el archivo original. */
+              }
+              var url = window.URL.createObjectURL(output);
+              showPhotoPreview(input, url);
+              input.dataset.previewObjectUrl = url;
+              photoStatus(
+                input,
+                "Foto lista (" + Math.max(1, Math.round(output.size / 1024)) + " KB). Se guardará con el pesaje."
+              );
+            })
+            .catch(function () {
+              if (file.size > PHOTO_MAX_BYTES) {
+                input.value = "";
+                showPhotoPreview(input, "");
+                photoStatus(input, "No se pudo optimizar y supera 3 MB. Elige otra foto.");
+                return;
+              }
+              var fallbackUrl = window.URL.createObjectURL(file);
+              showPhotoPreview(input, fallbackUrl);
+              input.dataset.previewObjectUrl = fallbackUrl;
+              photoStatus(
+                input,
+                "Se usará la foto original (" + Math.max(1, Math.round(file.size / 1024)) + " KB)."
+              );
+            });
+        });
+      })(inputs[i]);
+    }
+  }
+
+  function setupPhotoDialog() {
+    var dialog = document.getElementById("photo-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") {
+      return;
+    }
+    var img = dialog.querySelector("[data-photo-dialog-img]");
+    var caption = dialog.querySelector("[data-photo-dialog-caption]");
+    var link = dialog.querySelector("[data-photo-dialog-link]");
+    var triggers = document.querySelectorAll("[data-photo-open]");
+
+    for (var i = 0; i < triggers.length; i += 1) {
+      triggers[i].addEventListener("click", function (event) {
+        var trigger = event.currentTarget;
+        var url = trigger.getAttribute("href") || "";
+        if (!url || !img) {
+          return;
+        }
+        event.preventDefault();
+        var text = trigger.getAttribute("data-caption") || "";
+        img.src = url;
+        img.alt = text ? "Foto del animal: " + text : "Foto del animal";
+        if (caption) {
+          caption.textContent = text;
+        }
+        if (link) {
+          link.href = url;
+        }
+        dialog.showModal();
+      });
+    }
+
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) {
+        dialog.close();
+      }
+    });
+    dialog.addEventListener("close", function () {
+      if (img) {
+        img.removeAttribute("src");
+      }
+    });
+  }
+
   function formatKg(value, decimals) {
     try {
       return Number(value).toLocaleString("es-ES", {
@@ -248,6 +492,8 @@
     setupOperator();
     setupNotices();
     setupConfirmations();
+    setupPhotoPickers();
+    setupPhotoDialog();
     setupCharts();
   }
 

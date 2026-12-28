@@ -572,9 +572,18 @@ def test_datos_page_and_csv_headers(client, add_animal):
     weights_csv = client.get("/exportar/pesajes.csv")
     assert weights_csv.status_code == 200
     rows = list(csv.reader(io.StringIO(weights_csv.get_data(as_text=True).lstrip("\ufeff")), delimiter=";"))
-    assert rows[0] == ["Arete", "Nombre", "Fecha", "Peso (kg)", "Operador", "Notas"]
+    assert rows[0] == [
+        "Arete",
+        "Nombre",
+        "Fecha",
+        "Peso (kg)",
+        "Operador",
+        "Notas",
+        "Foto (URL)",
+    ]
     assert rows[1][3] == "300,00"
     assert rows[1][5] == "Nota; con punto y coma"
+    assert rows[1][6] == ""
 
     backup = client.get("/exportar/respaldo.json")
     assert backup.status_code == 200
@@ -613,3 +622,172 @@ def test_vercel_without_turso_config_shows_helpful_error(monkeypatch, tmp_path):
     response = app.test_client().get("/")
     assert response.status_code == 503
     assert "TURSO_AUTH_TOKEN" in body(response)
+
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 48
+JPG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 48
+
+
+def _post_weight(client, animal_id, date, kg, photo=None, filename="foto.png", **extra):
+    data = {"date": date, "kg": kg, "operator": "Ana", "notes": "", **extra}
+    if photo is not None:
+        data["photo"] = (io.BytesIO(photo), filename)
+    return client.post(
+        f"/animales/{animal_id}/pesos", data=data, content_type="multipart/form-data"
+    )
+
+
+def _post_weight_edit(client, weight_id, date, kg, photo=None, filename="foto.png", **extra):
+    data = {"date": date, "kg": kg, "operator": "Ana", "notes": "", **extra}
+    if photo is not None:
+        data["photo"] = (io.BytesIO(photo), filename)
+    return client.post(
+        f"/pesos/{weight_id}/editar", data=data, content_type="multipart/form-data"
+    )
+
+
+def test_weight_photo_create_gallery_edit_and_delete(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-001", name="Lucero"))
+    base = f"/animales/{animal_id}"
+    day1 = offset_iso(-8)
+    day2 = offset_iso(-2)
+
+    created = _post_weight(client, animal_id, day1, "300", photo=PNG_BYTES)
+    assert created.status_code == 302
+    page = client.get(created.headers["Location"])
+    html = body(page)
+    assert "Pesaje registrado." in html
+    assert "Galería de evolución" in html
+    assert "1 foto" in html
+    urls = set(re.findall(r"/medios/pesajes/\d+/[0-9a-f]+\.png", html))
+    assert len(urls) == 1
+    photo_url = urls.pop()
+    assert page.headers["Content-Security-Policy"].count("blob.vercel-storage.com") == 1
+
+    served = client.get(photo_url)
+    assert served.status_code == 200
+    assert served.data == PNG_BYTES
+
+    # El respaldo y el CSV incluyen el enlace de la foto.
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert backup["pesajes"][0]["photo_url"] == photo_url
+    csv_text = client.get("/exportar/pesajes.csv").get_data(as_text=True)
+    rows = list(csv.reader(io.StringIO(csv_text.lstrip("\ufeff")), delimiter=";"))
+    assert rows[0][-1] == "Foto (URL)"
+    assert rows[1][-1] == photo_url
+
+    detail_html = body(client.get(base))
+    weight_id = int(re.search(r"/pesos/(\d+)/editar", detail_html).group(1))
+
+    # Un archivo que no es imagen se rechaza y no crea el pesaje.
+    invalid = _post_weight(
+        client, animal_id, day2, "320", photo=b"esto no es una imagen", filename="malo.png"
+    )
+    assert invalid.status_code == 422
+    assert "Formato de foto no admitido. Usa JPG, PNG o WebP." in body(invalid)
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(backup["pesajes"]) == 1
+
+    edit_page = body(client.get(f"/pesos/{weight_id}/editar"))
+    assert "Quitar la foto actual" in edit_page
+    assert photo_url in edit_page
+    assert 'enctype="multipart/form-data"' in edit_page
+
+    # Editar sin tocar la foto la conserva.
+    kept = _post_weight_edit(client, weight_id, day1, "305", notes="Corregido")
+    assert kept.status_code == 302
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert backup["pesajes"][0]["photo_url"] == photo_url
+    assert backup["pesajes"][0]["kg"] == 305.0
+
+    # Error al subir una foto nueva no pisa la existente.
+    bad_edit = _post_weight_edit(client, weight_id, day1, "305", photo=b"texto")
+    assert bad_edit.status_code == 422
+    assert "Formato de foto no admitido." in body(bad_edit)
+    assert client.get(photo_url).status_code == 200
+
+    # Subir una foto nueva reemplaza la anterior y borra el archivo viejo.
+    replaced = _post_weight_edit(client, weight_id, day1, "305", photo=JPG_BYTES, filename="nueva.jpg")
+    assert replaced.status_code == 302
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    new_url = backup["pesajes"][0]["photo_url"]
+    assert new_url != photo_url
+    assert new_url.endswith(".jpg")
+    assert client.get(new_url).status_code == 200
+    assert client.get(photo_url).status_code == 404
+
+    # Quitar la foto la elimina del registro y del almacenamiento.
+    removed = _post_weight_edit(client, weight_id, day1, "305", remove_photo="1")
+    assert removed.status_code == 302
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert backup["pesajes"][0]["photo_url"] == ""
+    assert client.get(new_url).status_code == 404
+    html = body(client.get(removed.headers["Location"]))
+    assert "Galería de evolución" not in html
+    assert "Quitar la foto actual" not in body(client.get(f"/pesos/{weight_id}/editar"))
+
+    # Al eliminar un pesaje con foto se borra también la imagen.
+    second = _post_weight(client, animal_id, day2, "325", photo=PNG_BYTES)
+    assert second.status_code == 302
+    urls = set(
+        re.findall(
+            r"/medios/pesajes/\d+/[0-9a-f]+\.png",
+            body(client.get(base)),
+        )
+    )
+    assert len(urls) == 1
+    orphan_url = urls.pop()
+    ids = [int(x) for x in re.findall(r"/pesos/(\d+)/editar", body(client.get(base)))]
+    deleted = client.post(f"/pesos/{ids[0]}/eliminar")
+    assert deleted.status_code == 302
+    assert client.get(orphan_url).status_code == 404
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(backup["pesajes"]) == 1
+    assert backup["pesajes"][0]["photo_url"] == ""
+
+
+def test_datos_page_reports_photos(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-001"))
+    _post_weight(client, animal_id, offset_iso(-1), "310", photo=PNG_BYTES)
+    html = body(client.get("/datos"))
+    assert "Archivos locales · 1 foto" in html
+    assert "<strong>1</strong> fotos" in html
+
+
+def test_init_db_migrates_old_weights_table(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    db_path = tmp_path / "antigua.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE weights (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            animal_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            kg REAL NOT NULL,
+            operator TEXT NOT NULL DEFAULT 'Sin identificar',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE (animal_id, date)
+        );
+        """
+    )
+    conn.close()
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    import db
+
+    db.init_db()
+    db.init_db()  # idempotente
+    conn = sqlite3.connect(db_path)
+    try:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(weights)")]
+    finally:
+        conn.close()
+    assert "photo_url" in columns

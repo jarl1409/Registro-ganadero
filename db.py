@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS weights (
     kg REAL NOT NULL CHECK (kg > 0),
     operator TEXT NOT NULL DEFAULT 'Sin identificar',
     notes TEXT NOT NULL DEFAULT '',
+    photo_url TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (animal_id, date)
@@ -138,6 +139,20 @@ def connect():
     return connection
 
 
+def _ensure_weight_photo_column(connection) -> None:
+    """Migración idempotente para bases creadas antes de las fotos."""
+    cursor = connection.execute("PRAGMA table_info(weights)")
+    try:
+        columns = {row[1] for row in cursor.fetchall()}
+    finally:
+        cursor.close()
+    if "photo_url" not in columns:
+        connection.execute(
+            "ALTER TABLE weights ADD COLUMN photo_url TEXT NOT NULL DEFAULT ''"
+        )
+        connection.commit()
+
+
 def init_db() -> None:
     """Crea las tablas e índices si aún no existen (idempotente)."""
     connection = connect()
@@ -150,6 +165,7 @@ def init_db() -> None:
                 pass
         connection.executescript(SCHEMA)
         connection.commit()
+        _ensure_weight_photo_column(connection)
     finally:
         connection.close()
 

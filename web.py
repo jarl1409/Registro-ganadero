@@ -16,11 +16,13 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_from_directory,
     url_for,
 )
 
 import db
 import domain
+import storage
 
 NOTICES_OK = {
     "animal_creado": "Animal registrado correctamente.",
@@ -52,7 +54,7 @@ def _today_iso() -> str:
 
 
 def _default_weight_form() -> dict:
-    return {"date": _today_iso(), "kg": "", "operator": "", "notes": ""}
+    return {"date": _today_iso(), "kg": "", "operator": "", "notes": "", "photo_url": ""}
 
 
 def _default_vaccination_form() -> dict:
@@ -136,12 +138,25 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
         "full_labels": [domain.format_date_medium(w["date"]) for w in metrics["rows_asc"]],
         "values": [w["kg"] for w in metrics["rows_asc"]],
     }
+    gallery = [
+        {
+            "id": w["id"],
+            "date": w["date"],
+            "kg": w["kg"],
+            "photo_url": w["photo_url"],
+            "operator": w["operator"],
+            "notes": w["notes"],
+        }
+        for w in metrics["rows_asc"]
+        if w.get("photo_url")
+    ]
 
     context = {
         "active": "animals",
         "animal": animal,
         "weights": metrics["rows_desc"],
         "metrics": metrics,
+        "gallery": gallery,
         "vaccinations": vaccinations,
         "alerts": alerts,
         "chart_data": chart_data,
@@ -185,7 +200,9 @@ def _download_json(filename: str, payload: dict) -> Response:
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__, static_folder="public", static_url_path="")
     app.json.ensure_ascii = False
-    app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024
+    # 4 MB: margen para una foto ya comprimida en el navegador (el límite de
+    # cuerpo de una función en Vercel es 4,5 MB).
+    app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
     app.jinja_env.trim_blocks = True
     app.jinja_env.lstrip_blocks = True
     if test_config:
@@ -231,6 +248,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             "today_iso": _today_iso(),
             "today_long": domain.format_date_long(date.today()),
             "backend_label": db.backend_name(),
+            "storage_label": storage.backend_name(),
         }
 
     @app.after_request
@@ -244,8 +262,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'self'; form-action 'self'; "
-            "frame-ancestors 'self'; img-src 'self' data:; style-src 'self'; "
-            "script-src 'self'; font-src 'self'; connect-src 'self'",
+            "frame-ancestors 'self'; "
+            "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com; "
+            "style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'",
         )
         if request.endpoint != "static":
             response.headers.setdefault("Cache-Control", "no-store")
@@ -285,6 +304,20 @@ def create_app(test_config: dict | None = None) -> Flask:
                 hint="Vuelve al panel o consulta el listado de animales activos.",
             ),
             404,
+        )
+
+    @app.errorhandler(413)
+    def handle_too_large(error):
+        return (
+            render_template(
+                "error.html",
+                active=None,
+                code=413,
+                title="La foto es demasiado grande",
+                message="El archivo supera el tamaño máximo permitido (4 MB).",
+                hint="Vuelve atrás y elige una foto más pequeña o vuelve a intentarlo: el navegador la reduce automáticamente.",
+            ),
+            413,
         )
 
     @app.errorhandler(500)
@@ -707,34 +740,52 @@ def create_app(test_config: dict | None = None) -> Flask:
         conn = _request_db()
         animal = _animal_or_404(conn, animal_id)
         data, errors = domain.validate_weight_form(request.form)
+        photo = None
+        if not errors:
+            try:
+                photo = storage.read_photo(request.files.get("photo"))
+            except storage.PhotoError as exc:
+                errors["photo"] = str(exc)
         if not errors:
             timestamp = domain.now_iso()
-            try:
-                db.execute_write(
-                    conn,
-                    """
-                    INSERT INTO weights
-                        (animal_id, date, kg, operator, notes, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        animal_id,
-                        data["date"],
-                        data["kg"],
-                        data["operator"],
-                        data["notes"],
-                        timestamp,
-                        timestamp,
-                    ),
-                )
-            except INTEGRITY_ERRORS:
-                conn.rollback()
-                errors["date"] = (
-                    "Ya existe un pesaje para ese día. Edita el registro existente."
-                )
+            photo_url = ""
+            if photo is not None:
+                try:
+                    photo_url = storage.save_photo(photo, animal_id)
+                except storage.StorageError as exc:
+                    errors["photo"] = str(exc)
+            if not errors:
+                try:
+                    db.execute_write(
+                        conn,
+                        """
+                        INSERT INTO weights
+                            (animal_id, date, kg, operator, notes, photo_url,
+                             created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            animal_id,
+                            data["date"],
+                            data["kg"],
+                            data["operator"],
+                            data["notes"],
+                            photo_url,
+                            timestamp,
+                            timestamp,
+                        ),
+                    )
+                except INTEGRITY_ERRORS:
+                    conn.rollback()
+                    if photo_url:
+                        storage.delete_photo(photo_url)
+                    errors["date"] = (
+                        "Ya existe un pesaje para ese día. Edita el registro existente."
+                    )
         if errors:
+            form = {**data, "photo_url": ""}
             context = _animal_detail_context(
-                conn, animal, weight_form=data, weight_errors=errors
+                conn, animal, weight_form=form, weight_errors=errors
             )
             return render_template("animal_detail.html", **context), 422
         return redirect(
@@ -757,6 +808,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "kg": weight["kg"],
                 "operator": weight["operator"],
                 "notes": weight["notes"],
+                "photo_url": weight.get("photo_url") or "",
             }
             return render_template(
                 "weight_form.html",
@@ -768,6 +820,12 @@ def create_app(test_config: dict | None = None) -> Flask:
             )
 
         data, errors = domain.validate_weight_form(request.form)
+        photo = None
+        if not errors:
+            try:
+                photo = storage.read_photo(request.files.get("photo"))
+            except storage.PhotoError as exc:
+                errors["photo"] = str(exc)
         if not errors:
             duplicate = db.fetch_one(
                 conn,
@@ -784,7 +842,34 @@ def create_app(test_config: dict | None = None) -> Flask:
                     active="animals",
                     weight=weight_view,
                     animal=animal_ref,
-                    form=data,
+                    form={**data, "photo_url": weight.get("photo_url") or ""},
+                    errors=errors,
+                ),
+                422,
+            )
+
+        old_photo = weight.get("photo_url") or ""
+        new_photo = old_photo
+        uploaded_url = ""
+        if photo is not None:
+            try:
+                uploaded_url = storage.save_photo(photo, weight["animal_id"])
+            except storage.StorageError as exc:
+                errors["photo"] = str(exc)
+            else:
+                new_photo = uploaded_url
+        elif request.form.get("remove_photo"):
+            new_photo = ""
+
+        if errors:
+            weight_view = {**weight, **data, "id": weight_id}
+            return (
+                render_template(
+                    "weight_form.html",
+                    active="animals",
+                    weight=weight_view,
+                    animal=animal_ref,
+                    form={**data, "photo_url": old_photo},
                     errors=errors,
                 ),
                 422,
@@ -793,18 +878,26 @@ def create_app(test_config: dict | None = None) -> Flask:
         try:
             db.execute_write(
                 conn,
-                "UPDATE weights SET date = ?, kg = ?, operator = ?, notes = ?, updated_at = ? WHERE id = ?",
+                """
+                UPDATE weights
+                SET date = ?, kg = ?, operator = ?, notes = ?, photo_url = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
                 (
                     data["date"],
                     data["kg"],
                     data["operator"],
                     data["notes"],
+                    new_photo,
                     domain.now_iso(),
                     weight_id,
                 ),
             )
         except INTEGRITY_ERRORS:
             conn.rollback()
+            if uploaded_url:
+                storage.delete_photo(uploaded_url)
             errors["date"] = "Ya existe otro pesaje para ese animal en esa fecha."
             weight_view = {**weight, **data, "id": weight_id}
             return (
@@ -813,12 +906,14 @@ def create_app(test_config: dict | None = None) -> Flask:
                     active="animals",
                     weight=weight_view,
                     animal=animal_ref,
-                    form=data,
+                    form={**data, "photo_url": old_photo},
                     errors=errors,
                 ),
                 422,
             )
 
+        if old_photo and old_photo != new_photo:
+            storage.delete_photo(old_photo)
         return redirect(
             url_for("animal_detail", animal_id=weight["animal_id"], ok="peso_actualizado")
             + "#pesos"
@@ -829,6 +924,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         conn = _request_db()
         weight = _weight_or_404(conn, weight_id)
         db.execute_write(conn, "DELETE FROM weights WHERE id = ?", (weight_id,))
+        if weight.get("photo_url"):
+            storage.delete_photo(weight["photo_url"])
         return redirect(
             url_for("animal_detail", animal_id=weight["animal_id"], ok="peso_eliminado")
             + "#pesos"
@@ -989,6 +1086,14 @@ def create_app(test_config: dict | None = None) -> Flask:
             "archived": db.fetch_one(
                 conn, "SELECT COUNT(*) AS n FROM animals WHERE is_deleted = 1"
             )["n"],
+            "photos": db.fetch_one(
+                conn,
+                """
+                SELECT COUNT(*) AS n FROM weights w
+                JOIN animals a ON a.id = w.animal_id
+                WHERE a.is_deleted = 0 AND w.photo_url <> ''
+                """,
+            )["n"],
         }
         return render_template("datos.html", active="datos", counts=counts)
 
@@ -1068,13 +1173,22 @@ def create_app(test_config: dict | None = None) -> Flask:
                 domain.format_number(row["kg"], 2),
                 row["operator"],
                 row["notes"],
+                row["photo_url"] or "",
             ]
             for row in rows
         ]
         filename = f"pesajes-{_today_iso()}.csv"
         return _csv_response(
             filename,
-            ["Arete", "Nombre", "Fecha", "Peso (kg)", "Operador", "Notas"],
+            [
+                "Arete",
+                "Nombre",
+                "Fecha",
+                "Peso (kg)",
+                "Operador",
+                "Notas",
+                "Foto (URL)",
+            ],
             export_rows,
         )
 
@@ -1147,6 +1261,13 @@ def create_app(test_config: dict | None = None) -> Flask:
             return jsonify(status="ok", database=db.backend_name()), 200
         except Exception:
             return jsonify(status="error", database=db.backend_name()), 503
+
+    @app.get("/medios/<path:path>")
+    def local_media(path: str):
+        """Fotos guardadas en disco (solo desarrollo local; en Vercel van a Blob)."""
+        return send_from_directory(
+            storage.uploads_dir(), path, max_age=31536000
+        )
 
     @app.get("/favicon.ico")
     def favicon():
