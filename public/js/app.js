@@ -126,8 +126,9 @@
   }
 
   /* Fotos de pesajes: cámara/galería, compresión en el navegador y visor. */
-  var PHOTO_MAX_SIDE = 1600;
-  var PHOTO_QUALITY = 0.82;
+  var PHOTO_MAX_SIDE = 1280;
+  var PHOTO_TARGET_BYTES = 250 * 1024;
+  var PHOTO_QUALITIES = [0.76, 0.68, 0.6, 0.52, 0.44, 0.36];
   var PHOTO_MAX_BYTES = 3 * 1024 * 1024;
   var PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -157,6 +158,69 @@
     return loadImageElement(file);
   }
 
+  function canvasToJpeg(canvas, quality) {
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(
+        function (blob) {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error("No se pudo comprimir la imagen."));
+          }
+        },
+        "image/jpeg",
+        quality
+      );
+    });
+  }
+
+  function attachWhiteBackground(canvas) {
+    var ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("El navegador no permite procesar la imagen.");
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return ctx;
+  }
+
+  function resizeCanvas(source, width, height) {
+    var canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    var ctx = attachWhiteBackground(canvas);
+    ctx.drawImage(source, 0, 0, width, height);
+    return canvas;
+  }
+
+  function compressCanvas(canvas) {
+    var index = 0;
+
+    function attemptQuality() {
+      var quality = PHOTO_QUALITIES[Math.min(index, PHOTO_QUALITIES.length - 1)];
+      return canvasToJpeg(canvas, quality).then(function (blob) {
+        if (blob.size <= PHOTO_TARGET_BYTES || index >= PHOTO_QUALITIES.length - 1) {
+          return blob;
+        }
+        index += 1;
+        return attemptQuality();
+      });
+    }
+
+    return attemptQuality().then(function (blob) {
+      if (blob.size <= PHOTO_TARGET_BYTES || canvas.width <= 640) {
+        return blob;
+      }
+      /* Último recurso: reducir dimensiones un 20 % y volver a probar. */
+      var smallerWidth = Math.max(1, Math.round(canvas.width * 0.8));
+      var smallerHeight = Math.max(
+        1,
+        Math.round(canvas.height * (smallerWidth / canvas.width))
+      );
+      return compressCanvas(resizeCanvas(canvas, smallerWidth, smallerHeight));
+    });
+  }
+
   function compressPhoto(file) {
     return loadBitmap(file).then(function (source) {
       var width = source.width || source.naturalWidth || 0;
@@ -167,32 +231,11 @@
       var scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(width, height));
       var targetWidth = Math.max(1, Math.round(width * scale));
       var targetHeight = Math.max(1, Math.round(height * scale));
-      var canvas = document.createElement("canvas");
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-      var ctx = canvas.getContext("2d");
-      if (!ctx) {
-        throw new Error("El navegador no permite procesar la imagen.");
-      }
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, targetWidth, targetHeight);
-      ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
+      var canvas = resizeCanvas(source, targetWidth, targetHeight);
       if (typeof source.close === "function") {
         source.close();
       }
-      return new Promise(function (resolve, reject) {
-        canvas.toBlob(
-          function (blob) {
-            if (blob) {
-              resolve(blob);
-            } else {
-              reject(new Error("No se pudo comprimir la imagen."));
-            }
-          },
-          "image/jpeg",
-          PHOTO_QUALITY
-        );
-      });
+      return compressCanvas(canvas);
     });
   }
 

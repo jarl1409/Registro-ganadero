@@ -3,7 +3,7 @@
 Aplicación web para llevar el registro de ganado bovino: animales, pesajes (con foto opcional y galería de evolución) y vacunaciones con fecha, ficha individual con curva de peso y ganancia diaria, recordatorios de próximas dosis, búsqueda, filtros y exportación a CSV/JSON.
 
 - **Interfaz:** español, responsive, sin dependencias de CDN (Chart.js incluido en `public/js/`).
-- **Fotos de pesajes:** opcionales, una por pesaje. El navegador las redimensiona (máx. 1600 px) y comprime a JPEG antes de subirlas (límite 3 MB). En producción se guardan en **Vercel Blob**; en la base solo se guarda su URL. En local se guardan en `instance/uploads/` y se sirven en `/medios/…`.
+- **Fotos de pesajes:** opcionales, una por pesaje. El navegador las redimensiona (lado mayor máx. 1280 px), elimina metadatos y las comprime a JPEG con calidad adaptativa hasta dejar cada archivo en ~250 KB o menos (si hiciera falta, reduce más el tamaño); el límite de seguridad del servidor es 3 MB. En producción se guardan en **Vercel Blob**; en la base solo se guarda su URL. En local se guardan en `instance/uploads/` y se sirven en `/medios/…`.
 - **Multiusuario sin inicio de sesión:** cada pesaje y vacunación guarda el nombre de **operador** elegido en el navegador (se almacena en `localStorage`). Por defecto: `Sin identificar`.
 - **Backend:** Flask 3 + plantillas Jinja + CSS propio.
 - **Datos:** Turso (LibSQL) en producción; SQLite local en desarrollo y pruebas.
@@ -101,7 +101,8 @@ Notas:
 
 - **No hay inicio de sesión:** cualquiera que tenga el enlace puede ver, crear, editar y eliminar registros. Compártelo solo con tu equipo de confianza. El nombre de operador es una etiqueta de trazabilidad, no una credencial.
 - Las respuestas llevan `Cache-Control: no-store`, cabeceras `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y una política CSP que solo permite recursos propios y, para imágenes, `data:`, `blob:` y el dominio público de Vercel Blob (sin scripts en línea). La cámara solo se usa mediante el selector nativo del navegador (`input type="file"`); la app no accede a la cámara ni al micrófono por su cuenta.
-- Las fotos se validan por su firma binaria real (JPG, PNG o WebP), no por la extensión, y tienen un máximo de 3 MB (4 MB por petición completa).
+- Las fotos se validan por su firma binaria real (JPG, PNG o WebP), no por la extensión, y tienen un máximo de 3 MB (4 MB por petición completa). La compresión fuerte ocurre en el navegador antes de enviar; el servidor no vuelve a comprimir.
+- Con ~250 KB por foto, el 1 GB gratuito de Vercel Blob alcanza para unas 4.000 imágenes (además de ~2.000 subidas al mes del plan Hobby).
 - No hay límite de intentos ni papelera de recuperación: las eliminaciones de pesajes/vacunas son definitivas.
 - Validaciones en servidor y cliente; los formularios usan `POST` y redirección con avisos por query string (`?ok=`/`?error=`) sin cookies de sesión.
 
