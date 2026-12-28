@@ -314,6 +314,135 @@ def test_weight_flow(client, add_animal):
     assert rows[1][3] == "315,00"
 
 
+def test_quick_weight_flow(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-001", name="Lucero"))
+    other_id = animal_id_from(add_animal("B-002", name="Tornado"))
+    base = f"/animales/{animal_id}"
+
+    detail_html = body(client.get(base))
+    assert "Registrar pesaje" in detail_html
+    assert f"/animales/{animal_id}/pesar" in detail_html
+
+    listing = body(client.get("/animales"))
+    assert "animal-cards" in listing
+    assert f"/animales/{animal_id}/pesar" in listing
+    assert f"/animales/{other_id}/pesar" in listing
+
+    form_page = client.get(f"{base}/pesar")
+    assert form_page.status_code == 200
+    html = body(form_page)
+    assert "Pesaje rápido" in html
+    assert "Lucero" in html
+    assert "Sin pesajes previos" in html
+    assert 'name="kg"' in html
+    assert "Guardar pesaje" in html
+    assert 'data-quick-date' in html
+    assert "Tomar foto" in html and "Galería" in html
+
+    created = client.post(
+        f"{base}/pesar",
+        data={
+            "date": today_iso(),
+            "kg": "412,5",
+            "operator": "Ana",
+            "notes": "Báscula del corral",
+            "photo": (io.BytesIO(PNG_BYTES), "foto.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert created.status_code == 302
+    location = created.headers["Location"]
+    assert "ok=peso_creado" in location
+    assert "pesado=" in location
+    success = body(client.get(location))
+    assert "Pesaje registrado" in success
+    assert "412,5" in success
+    assert "Báscula del corral" not in success
+    assert "Ana" in success
+    assert "Pesar otro" in success
+    assert "Volver a la lista" in success
+    assert re.search(r"/medios/pesajes/\d+/[0-9a-f]+\.png", success)
+    # El aviso flotante no se duplica con la tarjeta de éxito.
+    assert "notice--success" not in success
+    assert 'class="notice ' not in success
+
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(backup["pesajes"]) == 1
+    assert backup["pesajes"][0]["kg"] == 412.5
+    assert backup["pesajes"][0]["operator"] == "Ana"
+    assert backup["pesajes"][0]["photo_url"]
+
+    # El éxito solo se muestra si el pesaje pertenece al animal de la ruta.
+    wrong = body(client.get(f"/animales/{other_id}/pesar?ok=peso_creado&pesado=9999"))
+    assert "Pesaje registrado" not in wrong
+    assert "Guardar pesaje" in wrong
+
+    # Duplicado: error 422 y conserva peso, operador, notas y fecha.
+    duplicate = client.post(
+        f"{base}/pesar",
+        data={
+            "date": today_iso(),
+            "kg": "399",
+            "operator": "Luis",
+            "notes": "Repetido",
+        },
+    )
+    assert duplicate.status_code == 422
+    dup_html = body(duplicate)
+    assert "Ya existe un pesaje para ese día." in dup_html
+    assert 'value="399.0"' in dup_html
+    assert 'value="Luis"' in dup_html
+    assert "Repetido" in dup_html
+    assert "Guardar pesaje" in dup_html
+
+    # Foto inválida: error 422, conserva el peso y no guarda un pesaje nuevo.
+    offset = offset_iso(-1)
+    invalid_photo = client.post(
+        f"{base}/pesar",
+        data={
+            "date": offset,
+            "kg": "410",
+            "operator": "Ana",
+            "notes": "Otra nota",
+            "photo": (io.BytesIO(b"no es imagen"), "malo.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert invalid_photo.status_code == 422
+    invalid_html = body(invalid_photo)
+    assert "Formato de foto no admitido." in invalid_html
+    assert 'value="410.0"' in invalid_html
+    assert "Otra nota" in invalid_html
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(backup["pesajes"]) == 1
+
+    # Peso inválido y fecha futura también conservan el formulario.
+    bad_kg = client.post(
+        f"{base}/pesar",
+        data={"date": offset, "kg": "abc", "operator": "", "notes": ""},
+    )
+    assert bad_kg.status_code == 422
+    assert "Ingresa un peso válido en kg" in body(bad_kg)
+    assert 'value="abc"' in body(bad_kg)
+
+    future = client.post(
+        f"{base}/pesar",
+        data={"date": offset_iso(1), "kg": "350", "operator": "", "notes": ""},
+    )
+    assert future.status_code == 422
+    assert "La fecha del pesaje no puede ser futura." in body(future)
+
+    # El flujo clásico de la ficha sigue funcionando.
+    classic = client.post(
+        f"{base}/pesos",
+        data={"date": offset, "kg": "405", "operator": "Ana", "notes": ""},
+    )
+    assert classic.status_code == 302
+    assert "ok=peso_creado" in classic.headers["Location"]
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(backup["pesajes"]) == 2
+
+
 def test_vaccination_flow_reminders_edit_and_delete(client, add_animal):
     animal_a = animal_id_from(add_animal("A-001"))
     animal_b = animal_id_from(add_animal("A-002"))

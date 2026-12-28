@@ -169,6 +169,75 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
     return context
 
 
+def _quick_weight_context(
+    conn, animal: dict, *, form: dict | None = None, errors: dict | None = None,
+    saved_weight: dict | None = None,
+) -> dict:
+    weights_raw = db.fetch_all(
+        conn,
+        "SELECT * FROM weights WHERE animal_id = ? ORDER BY date DESC, id DESC",
+        (animal["id"],),
+    )
+    metrics = domain.calculate_weight_metrics(weights_raw, today=date.today())
+    return {
+        "active": "animals",
+        "animal": animal,
+        "metrics": metrics,
+        "form": form or _default_weight_form(),
+        "errors": errors or {},
+        "saved_weight": saved_weight,
+    }
+
+
+def _store_new_weight(conn, animal_id: int, form, files) -> tuple[dict, dict, int | None]:
+    """Valida y guarda un pesaje nuevo (con foto opcional). Devuelve datos, errores e id."""
+    data, errors = domain.validate_weight_form(form)
+    photo = None
+    if not errors:
+        try:
+            photo = storage.read_photo(files.get("photo"))
+        except storage.PhotoError as exc:
+            errors["photo"] = str(exc)
+    new_id = None
+    if not errors:
+        timestamp = domain.now_iso()
+        photo_url = ""
+        if photo is not None:
+            try:
+                photo_url = storage.save_photo(photo, animal_id)
+            except storage.StorageError as exc:
+                errors["photo"] = str(exc)
+        if not errors:
+            try:
+                new_id = db.execute_write(
+                    conn,
+                    """
+                    INSERT INTO weights
+                        (animal_id, date, kg, operator, notes, photo_url,
+                         created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        animal_id,
+                        data["date"],
+                        data["kg"],
+                        data["operator"],
+                        data["notes"],
+                        photo_url,
+                        timestamp,
+                        timestamp,
+                    ),
+                )
+            except INTEGRITY_ERRORS:
+                conn.rollback()
+                if photo_url:
+                    storage.delete_photo(photo_url)
+                errors["date"] = (
+                    "Ya existe un pesaje para ese día. Edita el registro existente."
+                )
+    return data, errors, new_id
+
+
 def _like_pattern(text: str) -> str:
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
@@ -239,7 +308,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         notices = []
         ok_code = request.args.get("ok", "")
         error_code = request.args.get("error", "")
-        if ok_code in NOTICES_OK:
+        if ok_code in NOTICES_OK and not (
+            request.endpoint == "weight_quick" and request.args.get("pesado")
+        ):
             notices.append({"kind": "success", "message": NOTICES_OK[ok_code]})
         if error_code in NOTICES_ERROR:
             notices.append({"kind": "error", "message": NOTICES_ERROR[error_code]})
@@ -735,53 +806,45 @@ def create_app(test_config: dict | None = None) -> Flask:
     # Pesajes
     # ------------------------------------------------------------------
 
+    @app.get("/animales/<int:animal_id>/pesar")
+    def weight_quick(animal_id: int):
+        conn = _request_db()
+        animal = _animal_or_404(conn, animal_id)
+        saved_weight = None
+        if request.args.get("ok") == "peso_creado":
+            saved_id = request.args.get("pesado", type=int)
+            if saved_id:
+                saved_weight = db.fetch_one(
+                    conn,
+                    "SELECT * FROM weights WHERE id = ? AND animal_id = ?",
+                    (saved_id, animal_id),
+                )
+        context = _quick_weight_context(conn, animal, saved_weight=saved_weight)
+        return render_template("weight_quick.html", **context)
+
+    @app.post("/animales/<int:animal_id>/pesar")
+    def weight_quick_create(animal_id: int):
+        conn = _request_db()
+        animal = _animal_or_404(conn, animal_id)
+        data, errors, new_id = _store_new_weight(
+            conn, animal_id, request.form, request.files
+        )
+        if errors:
+            context = _quick_weight_context(
+                conn, animal, form={**data, "photo_url": ""}, errors=errors
+            )
+            return render_template("weight_quick.html", **context), 422
+        return redirect(
+            url_for("weight_quick", animal_id=animal_id, ok="peso_creado", pesado=new_id)
+        )
+
     @app.post("/animales/<int:animal_id>/pesos")
     def weight_create(animal_id: int):
         conn = _request_db()
         animal = _animal_or_404(conn, animal_id)
-        data, errors = domain.validate_weight_form(request.form)
-        photo = None
-        if not errors:
-            try:
-                photo = storage.read_photo(request.files.get("photo"))
-            except storage.PhotoError as exc:
-                errors["photo"] = str(exc)
-        if not errors:
-            timestamp = domain.now_iso()
-            photo_url = ""
-            if photo is not None:
-                try:
-                    photo_url = storage.save_photo(photo, animal_id)
-                except storage.StorageError as exc:
-                    errors["photo"] = str(exc)
-            if not errors:
-                try:
-                    db.execute_write(
-                        conn,
-                        """
-                        INSERT INTO weights
-                            (animal_id, date, kg, operator, notes, photo_url,
-                             created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            animal_id,
-                            data["date"],
-                            data["kg"],
-                            data["operator"],
-                            data["notes"],
-                            photo_url,
-                            timestamp,
-                            timestamp,
-                        ),
-                    )
-                except INTEGRITY_ERRORS:
-                    conn.rollback()
-                    if photo_url:
-                        storage.delete_photo(photo_url)
-                    errors["date"] = (
-                        "Ya existe un pesaje para ese día. Edita el registro existente."
-                    )
+        data, errors, _ = _store_new_weight(
+            conn, animal_id, request.form, request.files
+        )
         if errors:
             form = {**data, "photo_url": ""}
             context = _animal_detail_context(

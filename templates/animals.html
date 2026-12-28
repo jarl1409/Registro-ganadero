@@ -46,7 +46,7 @@
   </div>
 
   {% if animals %}
-  <div class="table-wrap">
+  <div class="table-wrap animals-table-wrap">
     <table class="table animals-table">
       <thead>
         <tr>
@@ -57,7 +57,7 @@
           <th scope="col">Último peso</th>
           <th scope="col">Vacuna</th>
           <th scope="col">Estado</th>
-          <th scope="col"><span class="sr-only">Ver ficha</span></th>
+          <th scope="col"><span class="sr-only">Acciones</span></th>
         </tr>
       </thead>
       <tbody>
@@ -93,13 +93,59 @@
           </td>
           <td><span class="status status--{{ animal.status|lower }}">{{ animal.status }}</span></td>
           <td class="cell-action">
-            <a class="icon-btn" href="{{ url_for('animal_detail', animal_id=animal.id) }}" aria-label="Ver ficha de {{ animal.ear_tag }}" title="Ver ficha">{{ icon('arrow-right', 18) }}</a>
+            <div class="row-actions">
+              <a class="btn btn--primary btn--small" href="{{ url_for('weight_quick', animal_id=animal.id) }}" aria-label="Registrar pesaje para {{ animal.ear_tag }}" title="Pesar">{{ icon('weight', 15) }} Pesar</a>
+              <a class="icon-btn" href="{{ url_for('animal_detail', animal_id=animal.id) }}" aria-label="Ver ficha de {{ animal.ear_tag }}" title="Ver ficha">{{ icon('arrow-right', 18) }}</a>
+            </div>
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+
+  <ul class="animal-cards" aria-label="Animales">
+    {% for animal in animals %}
+    <li class="animal-card">
+      <div class="animal-card__top">
+        <a class="animal-card__main" href="{{ url_for('animal_detail', animal_id=animal.id) }}">
+          <span class="tag">{{ animal.ear_tag }}</span>
+          <span class="animal-card__name">{{ animal.name or 'Sin nombre' }}</span>
+        </a>
+        <span class="status status--{{ animal.status|lower }}">{{ animal.status }}</span>
+      </div>
+      <dl class="animal-card__facts">
+        <div>
+          <dt>Último peso</dt>
+          <dd>
+            {% if animal.latest_weight is not none %}
+            <strong>{{ animal.latest_weight|num(1) }} kg</strong>
+            <span class="cell-sub">{{ animal.latest_weight_date|fecha }}</span>
+            {% else %}
+            <span class="muted">Sin pesajes</span>
+            {% endif %}
+          </dd>
+        </div>
+        <div>
+          <dt>Vacuna</dt>
+          <dd>
+            {% set alert = next_by_animal.get(animal.id) %}
+            {% if alert %}
+            <span class="chip chip--{{ alert.reminder_state }}">{{ alert.reminder_label }}</span>
+            {% else %}
+            <span class="muted">Sin registro</span>
+            {% endif %}
+          </dd>
+        </div>
+      </dl>
+      <p class="animal-card__meta">{{ animal.sex }}{% if animal.breed %} · {{ animal.breed }}{% endif %}{% if animal.lot %} · Lote {{ animal.lot }}{% endif %} · {{ animal.birth_date|edad }}</p>
+      <div class="animal-card__actions">
+        <a class="btn btn--ghost" href="{{ url_for('animal_detail', animal_id=animal.id) }}">Ver ficha</a>
+        <a class="btn btn--primary" href="{{ url_for('weight_quick', animal_id=animal.id) }}" aria-label="Registrar pesaje para {{ animal.ear_tag }}">{{ icon('weight', 18) }} Pesar</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
   {% elif total_all == 0 %}
   <div class="empty empty--page">
     <span class="empty__icon empty__icon--aqua" aria-hidden="true">{{ icon('cow', 32) }}</span>

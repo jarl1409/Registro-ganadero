@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Pesar · {{ animal.ear_tag }}{% endblock %}
+{% block body_class %}page-quick{% endblock %}
+
+{% block content %}
+<div class="quick-page">
+  <div class="breadcrumb quick-breadcrumb">
+    <a href="{{ url_for('animal_detail', animal_id=animal.id) }}">{{ icon('arrow-left', 16) }} {{ animal.ear_tag }}{% if animal.name %} · {{ animal.name }}{% endif %}</a>
+    <span aria-hidden="true">/</span>
+    <span>Pesar</span>
+  </div>
+
+  <header class="quick-head">
+    <span class="tag tag--xl">{{ animal.ear_tag }}</span>
+    <div class="quick-head__text">
+      <p class="eyebrow">Pesaje rápido</p>
+      <h1>{{ animal.name or 'Sin nombre' }}</h1>
+      <p class="quick-head__meta">
+        {% if metrics.last %}
+        Último peso <strong>{{ metrics.last.kg|num(1) }} kg</strong> · {{ metrics.last.date|fecha }}
+        {% else %}
+        Sin pesajes previos
+        {% endif %}
+      </p>
+    </div>
+  </header>
+
+  {% if saved_weight %}
+  <section class="card quick-success" aria-labelledby="titulo-pesaje-guardado">
+    <div class="quick-success__icon" aria-hidden="true">{{ icon('check-plain', 30) }}</div>
+    <div class="quick-success__body">
+      <p class="eyebrow">Pesaje registrado</p>
+      <h2 id="titulo-pesaje-guardado">{{ saved_weight.kg|num(1) }} <small>kg</small></h2>
+      <p class="quick-success__meta">
+        {{ animal.ear_tag }}{% if animal.name %} · {{ animal.name }}{% endif %} · {{ saved_weight.date|fecha_larga }}
+        {% if saved_weight.operator %} · {{ saved_weight.operator }}{% endif %}
+      </p>
+    </div>
+    {% if saved_weight.photo_url %}
+    <div class="quick-success__photo">
+      <img src="{{ saved_weight.photo_url }}" alt="Foto del pesaje del {{ saved_weight.date|fecha }}" loading="lazy">
+    </div>
+    {% endif %}
+    <div class="quick-success__actions">
+      <a class="btn btn--primary" href="{{ url_for('weight_quick', animal_id=animal.id) }}">{{ icon('weight', 18) }} Pesar otro</a>
+      <a class="btn btn--ghost" href="{{ url_for('animals_list', estado='Activo') }}">Volver a la lista</a>
+    </div>
+    <p class="quick-success__edit">
+      <a href="{{ url_for('animal_detail', animal_id=animal.id, ok='peso_creado') }}#pesos">Ver ficha</a>
+      <span aria-hidden="true"> · </span>
+      <a href="{{ url_for('weight_edit', weight_id=saved_weight.id) }}">Corregir este pesaje</a>
+    </p>
+  </section>
+  {% else %}
+  <section class="card quick-card" aria-label="Registrar pesaje">
+    <div class="form-alert form-alert--small" role="alert" data-quick-alert{% if not errors %} hidden{% endif %}>
+      {{ icon('alert', 16) }} <span data-quick-alert-text>{% if errors %}Revisa los datos del pesaje.{% endif %}</span>
+    </div>
+
+    <form class="quick-form" method="post" action="{{ url_for('weight_quick_create', animal_id=animal.id) }}" id="form-peso-rapido" enctype="multipart/form-data" data-quick-form>
+      <div class="quick-weight">
+        <label for="peso-kg">Peso</label>
+        <div class="quick-weight__control">
+          <input id="peso-kg" name="kg" type="number" inputmode="decimal" step="0.01" min="0.1" max="3000"
+                 value="{{ form.kg }}" placeholder="0.0" required autocomplete="off" enterkeyhint="done" autofocus
+                 class="{% if errors.kg %}is-invalid{% endif %}"
+                 {% if errors.kg %}aria-invalid="true" aria-describedby="peso-kg-error"{% endif %}>
+          <span class="quick-weight__unit" aria-hidden="true">kg</span>
+        </div>
+        <p class="field-error" id="peso-kg-error" data-quick-error="kg"{% if not errors.kg %} hidden{% endif %}>{{ errors.kg }}</p>
+      </div>
+
+      <div class="quick-meta">
+        <div class="quick-field quick-date{% if errors.date %} has-error{% endif %}" data-quick-date data-today="{{ today_iso }}">
+          <span class="quick-field__label" id="quick-date-label">Fecha</span>
+          <input class="quick-date__input quick-control{% if errors.date %} is-invalid{% endif %}" id="peso-date" name="date" type="date"
+                 value="{{ form.date }}" max="{{ today_iso }}" required data-quick-date-input
+                 aria-labelledby="quick-date-label"
+                 {% if errors.date %}aria-invalid="true" aria-describedby="peso-date-error"{% endif %}>
+          <button class="quick-chip quick-date__chip" type="button" data-quick-date-toggle aria-controls="peso-date" aria-expanded="false">
+            {{ icon('calendar', 16) }}
+            <span data-quick-date-text>{% if form.date == today_iso %}Hoy{% else %}{{ form.date|fecha_corta if form.date else 'Elegir fecha' }}{% endif %}</span>
+            <span class="quick-chip__edit">Cambiar</span>
+          </button>
+        </div>
+        <p class="field-error" id="peso-date-error" data-quick-error="date"{% if not errors.date %} hidden{% endif %}>{{ errors.date }}</p>
+
+        <div class="quick-field quick-operator" data-quick-operator>
+          <span class="quick-field__label" id="quick-operator-label">Operador</span>
+          <input class="quick-operator__input quick-control" id="peso-operator" name="operator" type="text" value="{{ form.operator }}" maxlength="100"
+                 autocomplete="name" placeholder="Tu nombre" aria-labelledby="quick-operator-label"
+                 data-operator-autofill data-quick-operator-input>
+          <button class="quick-chip quick-operator__chip" type="button" data-quick-operator-toggle aria-controls="peso-operator" aria-expanded="false">
+            <span data-quick-operator-name>{{ form.operator or 'Sin identificar' }}</span>
+            <span class="quick-chip__edit">Cambiar</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="field photo-field quick-photo">
+        <span class="quick-field__label" id="quick-photo-label">Foto <span class="field-optional">opcional</span></span>
+        <input id="peso-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"
+               class="photo-input{% if errors.photo %} is-invalid{% endif %}" data-photo-input
+               aria-labelledby="quick-photo-label"
+               {% if errors.photo %}aria-invalid="true" aria-describedby="peso-photo-error"{% endif %}>
+        <div class="photo-picker photo-picker--quick">
+          <button class="btn btn--ghost quick-photo__btn" type="button" data-photo-camera>{{ icon('camera', 20) }} Tomar foto</button>
+          <button class="btn btn--ghost quick-photo__btn" type="button" data-photo-gallery>{{ icon('photo', 20) }} Galería</button>
+        </div>
+        <span class="photo-picker__status" data-photo-status aria-live="polite"></span>
+        <div class="photo-preview quick-photo__preview" data-photo-preview-wrap hidden>
+          <img alt="Vista previa de la foto del pesaje" data-photo-preview>
+        </div>
+        <p class="field-error" id="peso-photo-error" data-quick-error="photo"{% if not errors.photo %} hidden{% endif %}>{{ errors.photo }}</p>
+      </div>
+
+      <details class="quick-more"{% if form.notes %} open{% endif %}>
+        <summary>{{ icon('pencil', 16) }} Agregar nota <span class="field-optional">opcional</span></summary>
+        <div class="field">
+          <label class="sr-only" for="peso-notes">Notas del pesaje</label>
+          <textarea id="peso-notes" name="notes" rows="2" maxlength="500" placeholder="Ej.: Pesado en báscula del corral.">{{ form.notes }}</textarea>
+        </div>
+      </details>
+
+      <div class="quick-save">
+        <div class="quick-save__inner">
+          <button class="btn btn--primary quick-save__btn" type="submit" data-quick-submit>
+            <span class="quick-save__default">{{ icon('check-plain', 19) }} Guardar pesaje</span>
+            <span class="quick-save__loading">Guardando…</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

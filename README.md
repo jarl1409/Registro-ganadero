@@ -71,9 +71,10 @@ Notas:
 ## Uso
 
 - **Panel (`/`)**: animales activos, totales de pesajes y vacunaciones, alertas de vacunas (vencidas, vencen hoy o en ≤ 30 días) y actividad reciente.
-- **Animales (`/animales`)**: filtros por estado (Activos, Vendidos, Fallecidos, Todos) y búsqueda por arete, nombre, raza o lote.
-- **Ficha del animal (`/animales/<id>`)**: datos, edad, curva de peso, ganancia total y diaria, historial de pesajes (con diferencia respecto al anterior y miniatura de la foto), galería de evolución con las fotos ordenadas por fecha, visor ampliado, vacunaciones con próxima dosis, y formularios para añadir pesajes y vacunas.
-- **Fotos**: al registrar o editar un pesaje se puede tomar una foto con la cámara trasera o elegirla de la galería; es opcional. Al editarla se puede reemplazar o quitar. Al eliminar un pesaje se borra también su imagen.
+- **Animales (`/animales`)**: filtros por estado (Activos, Vendidos, Fallecidos, Todos) y búsqueda por arete, nombre, raza o lote. En pantallas táctiles/estrechas cada animal se muestra como tarjeta con su último peso y botón **Pesar**; en escritorio la tabla incluye la columna de acciones con **Pesar** y ver ficha.
+- **Pesar (`/animales/<id>/pesar`)**: flujo rápido pensado para el teléfono. El peso (kg) es el campo principal con teclado decimal; la fecha aparece como chip «Hoy» editable y el operador se autocarga desde el navegador con enlace «Cambiar»; la foto es opcional con botones grandes Cámara/Galería y la nota queda plegada en «Agregar nota». El botón **Guardar pesaje** queda fijo abajo, muestra «Guardando…» para evitar envíos dobles y, al terminar, enseña una tarjeta de éxito con **Pesar otro** y **Volver a la lista** (más enlaces para ver ficha o corregir). Si hay un error (duplicado, peso o fecha inválidos, foto rechazada) se conservan el peso, la fecha, el operador, la nota y la foto elegida.
+- **Ficha del animal (`/animales/<id>`)**: datos, edad, curva de peso, ganancia total y diaria, historial de pesajes (con diferencia respecto al anterior y miniatura de la foto), galería de evolución con las fotos ordenadas por fecha, visor ampliado, vacunaciones con próxima dosis, y formularios para añadir pesajes y vacunas. En móvil incluye el botón **Registrar pesaje** arriba y una barra inferior fija que abre el flujo rápido; el formulario de pesaje embebido aparece antes de la curva, la galería y la tabla.
+- **Fotos**: al registrar o editar un pesaje se puede tomar una foto con la cámara trasera o elegirla de la galería; es opcional. Con JavaScript los botones Cámara/Galería reemplazan al selector nativo; sin JavaScript se muestra el selector de archivo estándar. Al editarla se puede reemplazar o quitar. Al eliminar un pesaje se borra también su imagen.
 - **Reglas**: un pesaje por animal y día (editable); arete único en mayúsculas entre animales activos; una vacunación solo genera recordatorio si es la más reciente de ese producto (sin distinguir mayúsculas) y tiene próxima fecha.
 - **Eliminar**: los animales se borran de forma lógica (desaparecen del listado y su arete se puede reutilizar); sus registros siguen en el respaldo JSON. Pesajes y vacunaciones se eliminan definitivamente.
 - **Datos (`/datos`)**: descarga de `animales.csv`, `pesajes.csv` (incluye columna `Foto (URL)`), `vacunaciones.csv` (UTF-8 con BOM, separador `;`, decimales con coma) y `respaldo.json` (copia completa; cada pesaje incluye `photo_url`).
@@ -84,6 +85,8 @@ Notas:
 | Ruta | Descripción |
 | --- | --- |
 | `GET /salud` | Comprobación de estado (JSON). |
+| `GET /animales/<id>/pesar` | Formulario de pesaje rápido (y tarjeta de éxito tras guardar). |
+| `POST /animales/<id>/pesar` | Guarda un pesaje nuevo desde el flujo rápido. |
 | `GET /exportar/animales.csv` | Animales activos y último peso. |
 | `GET /exportar/pesajes.csv` | Todos los pesajes. |
 | `GET /exportar/vacunaciones.csv` | Todas las vacunaciones. |

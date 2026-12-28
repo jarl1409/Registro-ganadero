@@ -2,6 +2,7 @@
 {% from "_icons.html" import icon %}
 
 {% block title %}{{ animal.ear_tag }}{% if animal.name %} · {{ animal.name }}{% endif %}{% endblock %}
+{% block body_class %}page-animal-detail{% endblock %}
 
 {% block content %}
 <div class="breadcrumb">
@@ -25,6 +26,7 @@
       </div>
     </div>
     <div class="profile-actions">
+      <a class="btn btn--primary profile-actions__primary" href="{{ url_for('weight_quick', animal_id=animal.id) }}">{{ icon('weight', 17) }} Registrar pesaje</a>
       <a class="btn btn--light" href="{{ url_for('animal_edit', animal_id=animal.id) }}">{{ icon('pencil', 17) }} Editar ficha</a>
       <form method="post" action="{{ url_for('animal_delete', animal_id=animal.id) }}" data-confirm="¿Eliminar a {{ animal.ear_tag }} del listado? Sus pesajes y vacunas se conservarán en el respaldo JSON.">
         <button class="btn btn--danger-light" type="submit">{{ icon('trash', 17) }} Eliminar</button>
@@ -264,7 +266,7 @@
         <div class="empty empty--compact">
           <span class="empty__icon" aria-hidden="true">{{ icon('weight', 26) }}</span>
           <h3>Aún no hay pesajes</h3>
-          <p>Usa el formulario de la derecha para registrar el primero.</p>
+          <p>Usa el formulario para registrar el primero.</p>
         </div>
         {% endif %}
       </div>
@@ -467,6 +469,10 @@
     </aside>
   </div>
 </section>
+
+<div class="mobile-weigh-bar">
+  <a class="btn btn--primary" href="{{ url_for('weight_quick', animal_id=animal.id) }}">{{ icon('weight', 19) }} Registrar pesaje</a>
+</div>
 
 <dialog class="photo-dialog" id="photo-dialog" aria-labelledby="photo-dialog-caption">
   <figure class="photo-dialog__figure">

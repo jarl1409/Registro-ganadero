@@ -2,6 +2,8 @@
 (function () {
   "use strict";
 
+  document.documentElement.classList.add("js");
+
   var OPERATOR_KEY = "el-manantial.operador";
 
   function readOperator() {
@@ -45,6 +47,26 @@
     }
   }
 
+  function refreshQuickOperatorDisplays() {
+    var wraps = document.querySelectorAll("[data-quick-operator]");
+    for (var i = 0; i < wraps.length; i += 1) {
+      var input = wraps[i].querySelector("[data-quick-operator-input]");
+      var name = wraps[i].querySelector("[data-quick-operator-name]");
+      if (!input) {
+        continue;
+      }
+      var value = input.value.replace(/\s+/g, " ").trim();
+      if (name) {
+        name.textContent = value || "Sin identificar";
+      }
+      if (value && !wraps[i].classList.contains("is-editing")) {
+        wraps[i].classList.add("has-value");
+      } else if (!value) {
+        wraps[i].classList.remove("has-value");
+      }
+    }
+  }
+
   function setupOperator() {
     paintOperator();
     fillOperatorInputs();
@@ -73,6 +95,7 @@
             }
           }
         }
+        refreshQuickOperatorDisplays();
       });
     }
 
@@ -86,8 +109,261 @@
           saveOperator(value);
           paintOperator();
         }
+        refreshQuickOperatorDisplays();
       });
     }
+  }
+
+  function setupQuickDate() {
+    var wraps = document.querySelectorAll("[data-quick-date]");
+    for (var i = 0; i < wraps.length; i += 1) {
+      (function (wrap) {
+        var input = wrap.querySelector("[data-quick-date-input]");
+        var toggle = wrap.querySelector("[data-quick-date-toggle]");
+        var text = wrap.querySelector("[data-quick-date-text]");
+        if (!input || !toggle || !text) {
+          return;
+        }
+        var today = wrap.dataset.today || "";
+
+        function paintDateText() {
+          if (!input.value) {
+            text.textContent = "Elegir fecha";
+            return;
+          }
+          if (input.value === today) {
+            text.textContent = "Hoy";
+            return;
+          }
+          var parts = input.value.split("-");
+          var parsed = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+          if (isNaN(parsed.getTime())) {
+            text.textContent = input.value;
+            return;
+          }
+          try {
+            text.textContent = parsed.toLocaleDateString("es-ES", {
+              day: "numeric",
+              month: "short",
+            });
+          } catch (error) {
+            text.textContent = input.value;
+          }
+        }
+
+        function closeDateEditor() {
+          wrap.classList.remove("is-open");
+          toggle.setAttribute("aria-expanded", "false");
+        }
+
+        toggle.addEventListener("click", function () {
+          wrap.classList.add("is-open");
+          toggle.setAttribute("aria-expanded", "true");
+          input.focus();
+          if (typeof input.showPicker === "function") {
+            try {
+              input.showPicker();
+            } catch (error) {
+              /* Si el navegador no permite abrirlo, el campo queda visible para tocarlo. */
+            }
+          }
+        });
+        input.addEventListener("change", function () {
+          paintDateText();
+          closeDateEditor();
+        });
+        input.addEventListener("blur", function () {
+          window.setTimeout(function () {
+            if (!wrap.contains(document.activeElement)) {
+              paintDateText();
+              closeDateEditor();
+            }
+          }, 140);
+        });
+        paintDateText();
+      })(wraps[i]);
+    }
+  }
+
+  function setupQuickOperator() {
+    var wraps = document.querySelectorAll("[data-quick-operator]");
+    for (var i = 0; i < wraps.length; i += 1) {
+      (function (wrap) {
+        var input = wrap.querySelector("[data-quick-operator-input]");
+        var toggle = wrap.querySelector("[data-quick-operator-toggle]");
+        if (!input || !toggle) {
+          return;
+        }
+        toggle.addEventListener("click", function () {
+          wrap.classList.add("is-editing");
+          wrap.classList.remove("has-value");
+          toggle.setAttribute("aria-expanded", "true");
+          input.focus();
+          input.select();
+        });
+        input.addEventListener("blur", function () {
+          var value = input.value.replace(/\s+/g, " ").trim();
+          if (value) {
+            wrap.classList.remove("is-editing");
+            toggle.setAttribute("aria-expanded", "false");
+            refreshQuickOperatorDisplays();
+          }
+        });
+        input.addEventListener("input", function () {
+          refreshQuickOperatorDisplays();
+        });
+      })(wraps[i]);
+    }
+    refreshQuickOperatorDisplays();
+  }
+
+  function setupQuickSubmit() {
+    var form = document.querySelector("[data-quick-form]");
+    if (!form || !window.fetch || !window.FormData || !window.DOMParser) {
+      return;
+    }
+    var submit = form.querySelector("[data-quick-submit]");
+    var alertBox = document.querySelector("[data-quick-alert]");
+    var alertText = alertBox ? alertBox.querySelector("[data-quick-alert-text]") : null;
+    var dateWrap = form.querySelector("[data-quick-date]");
+    var fields = {
+      kg: {
+        input: form.querySelector("#peso-kg"),
+        error: form.querySelector('[data-quick-error="kg"]'),
+      },
+      date: {
+        input: form.querySelector("#peso-date"),
+        error: form.querySelector('[data-quick-error="date"]'),
+      },
+      photo: {
+        input: form.querySelector("#peso-photo"),
+        error: form.querySelector('[data-quick-error="photo"]'),
+      },
+    };
+
+    function setAlert(message) {
+      if (!alertBox) {
+        return;
+      }
+      if (alertText) {
+        alertText.textContent = message || "";
+      }
+      alertBox.hidden = !message;
+    }
+
+    function setFieldError(name, message) {
+      var field = fields[name];
+      if (!field) {
+        return;
+      }
+      if (field.error) {
+        field.error.textContent = message || "";
+        field.error.hidden = !message;
+      }
+      if (field.input) {
+        if (message) {
+          field.input.classList.add("is-invalid");
+          field.input.setAttribute("aria-invalid", "true");
+          if (field.error && field.error.id) {
+            field.input.setAttribute("aria-describedby", field.error.id);
+          }
+        } else {
+          field.input.classList.remove("is-invalid");
+          field.input.removeAttribute("aria-invalid");
+          if (field.error && field.error.id) {
+            field.input.removeAttribute("aria-describedby");
+          }
+        }
+      }
+      if (name === "date" && dateWrap) {
+        dateWrap.classList.toggle("has-error", !!message);
+      }
+    }
+
+    function clearErrors() {
+      setAlert("");
+      setFieldError("kg", "");
+      setFieldError("date", "");
+      setFieldError("photo", "");
+    }
+
+    function finishSaving() {
+      delete form.dataset.submitting;
+      if (submit) {
+        submit.disabled = false;
+        submit.classList.remove("is-saving");
+      }
+    }
+
+    function showServerErrors(html) {
+      var doc = new window.DOMParser().parseFromString(html, "text/html");
+      var names = ["kg", "date", "photo"];
+      var hasFieldError = false;
+      for (var i = 0; i < names.length; i += 1) {
+        var node = doc.querySelector('[data-quick-error="' + names[i] + '"]');
+        var message = node ? node.textContent.replace(/\s+/g, " ").trim() : "";
+        if (message) {
+          hasFieldError = true;
+        }
+        setFieldError(names[i], message);
+      }
+      var serverAlert = doc.querySelector("[data-quick-alert-text]");
+      var alertMessage = serverAlert ? serverAlert.textContent.replace(/\s+/g, " ").trim() : "";
+      setAlert(
+        alertMessage ||
+          (hasFieldError
+            ? "Revisa los datos del pesaje."
+            : "No se pudo guardar el pesaje. Inténtalo de nuevo.")
+      );
+      finishSaving();
+      if (fields.kg.error && !fields.kg.error.hidden && fields.kg.input) {
+        fields.kg.input.focus();
+      } else if (fields.date.error && !fields.date.error.hidden) {
+        var dateToggle = form.querySelector("[data-quick-date-toggle]");
+        if (dateToggle) {
+          dateToggle.focus();
+        }
+      }
+    }
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (form.dataset.submitting === "1") {
+        return;
+      }
+      form.dataset.submitting = "1";
+      if (submit) {
+        submit.disabled = true;
+        submit.classList.add("is-saving");
+      }
+      clearErrors();
+
+      // Se envía por fetch para poder conservar la foto elegida si el servidor
+      // responde con un error de validación (p. ej. pesaje duplicado).
+      window
+        .fetch(form.action, {
+          method: "POST",
+          body: new window.FormData(form),
+          credentials: "same-origin",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        })
+        .then(function (response) {
+          if (response.redirected && response.ok) {
+            window.location.assign(response.url);
+            return null;
+          }
+          if (response.status === 422) {
+            return response.text().then(function (html) {
+              showServerErrors(html);
+            });
+          }
+          throw new Error("HTTP " + response.status);
+        })
+        .catch(function () {
+          setAlert("No se pudo guardar el pesaje. Revisa tu conexión e inténtalo de nuevo.");
+          finishSaving();
+        });
+    });
   }
 
   function setupNotices() {
@@ -533,6 +809,9 @@
 
   function init() {
     setupOperator();
+    setupQuickDate();
+    setupQuickOperator();
+    setupQuickSubmit();
     setupNotices();
     setupConfirmations();
     setupPhotoPickers();
@@ -550,6 +829,11 @@
     var forms = document.querySelectorAll("form[data-submitting]");
     for (var i = 0; i < forms.length; i += 1) {
       delete forms[i].dataset.submitting;
+    }
+    var submits = document.querySelectorAll("[data-quick-submit].is-saving");
+    for (var j = 0; j < submits.length; j += 1) {
+      submits[j].disabled = false;
+      submits[j].classList.remove("is-saving");
     }
   });
 })();
