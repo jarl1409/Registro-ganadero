@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Nuevo animal' if mode == 'new' else 'Editar ' ~ form.ear_tag }}{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('animals_list') }}">{{ icon('arrow-left', 16) }} Animales</a>
+  {% if mode == 'edit' and animal %}
+  <span aria-hidden="true">/</span>
+  <a href="{{ url_for('animal_detail', animal_id=animal.id) }}">{{ animal.ear_tag }}</a>
+  {% endif %}
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">{{ 'Alta en el inventario' if mode == 'new' else 'Datos del animal' }}</p>
+    <h1>{{ 'Nuevo animal' if mode == 'new' else 'Editar ficha' }}</h1>
+    <p class="lede">
+      {% if mode == 'new' %}Completa lo esencial; el resto lo puedes anotar después.
+      {% else %}Actualiza la información de <strong>{{ animal.ear_tag if animal else form.ear_tag }}</strong>.{% endif %}
+    </p>
+  </div>
+</section>
+
+<div class="form-layout">
+  <form class="card form-card form-card--wide" method="post"
+        action="{{ url_for('animal_new') if mode == 'new' else url_for('animal_edit', animal_id=animal.id) }}">
+    {% if errors %}
+    <div class="form-alert" role="alert">
+      {{ icon('alert', 18) }}
+      Revisa los campos marcados antes de guardar.
+    </div>
+    {% endif %}
+
+    <fieldset class="form-section">
+      <legend>
+        <span class="form-section__num">01</span>
+        <span><strong>Identificación</strong><small>El arete es el identificador único dentro de la finca.</small></span>
+      </legend>
+      <div class="form-grid">
+        <div class="field">
+          <label for="ear_tag">Arete <span class="req" aria-hidden="true">*</span></label>
+          <input id="ear_tag" name="ear_tag" type="text" value="{{ form.ear_tag }}" maxlength="50"
+                 required autocomplete="off" autocapitalize="characters" placeholder="Ej.: A-001"
+                 class="{% if errors.ear_tag %}is-invalid{% endif %}"
+                 {% if errors.ear_tag %}aria-invalid="true" aria-describedby="ear_tag_error"{% endif %}>
+          {% if errors.ear_tag %}
+          <p class="field-error" id="ear_tag_error">{{ errors.ear_tag }}</p>
+          {% else %}
+          <p class="field-help">Se guarda en mayúsculas y no se puede repetir entre animales activos.</p>
+          {% endif %}
+        </div>
+
+        <div class="field">
+          <label for="name">Nombre <span class="field-optional">opcional</span></label>
+          <input id="name" name="name" type="text" value="{{ form.name }}" maxlength="100"
+                 autocomplete="off" placeholder="Ej.: Lucero" class="{% if errors.name %}is-invalid{% endif %}">
+          {% if errors.name %}<p class="field-error">{{ errors.name }}</p>{% endif %}
+        </div>
+
+        <div class="field">
+          <label for="sex">Sexo <span class="req" aria-hidden="true">*</span></label>
+          <select id="sex" name="sex" required class="{% if errors.sex %}is-invalid{% endif %}"
+                  {% if errors.sex %}aria-invalid="true" aria-describedby="sex_error"{% endif %}>
+            <option value=""{% if not form.sex %} selected{% endif %} disabled>Selecciona…</option>
+            <option value="Hembra"{% if form.sex == 'Hembra' %} selected{% endif %}>Hembra</option>
+            <option value="Macho"{% if form.sex == 'Macho' %} selected{% endif %}>Macho</option>
+          </select>
+          {% if errors.sex %}<p class="field-error" id="sex_error">{{ errors.sex }}</p>{% endif %}
+        </div>
+
+        <div class="field">
+          <label for="birth_date">Fecha de nacimiento <span class="field-optional">opcional</span></label>
+          <input id="birth_date" name="birth_date" type="date" value="{{ form.birth_date }}"
+                 max="{{ today_iso }}" class="{% if errors.birth_date %}is-invalid{% endif %}"
+                 {% if errors.birth_date %}aria-invalid="true" aria-describedby="birth_date_error"{% endif %}>
+          {% if errors.birth_date %}
+          <p class="field-error" id="birth_date_error">{{ errors.birth_date }}</p>
+          {% else %}
+          <p class="field-help">Con la fecha calculamos la edad automáticamente.</p>
+          {% endif %}
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend>
+        <span class="form-section__num">02</span>
+        <span><strong>Manejo</strong><small>Raza, lote y situación actual.</small></span>
+      </legend>
+      <div class="form-grid">
+        <div class="field">
+          <label for="breed">Raza <span class="field-optional">opcional</span></label>
+          <input id="breed" name="breed" type="text" value="{{ form.breed }}" maxlength="100"
+                 autocomplete="off" placeholder="Ej.: Brahman, Angus…" class="{% if errors.breed %}is-invalid{% endif %}">
+          {% if errors.breed %}<p class="field-error">{{ errors.breed }}</p>{% endif %}
+        </div>
+
+        <div class="field">
+          <label for="lot">Lote o potrero <span class="field-optional">opcional</span></label>
+          <input id="lot" name="lot" type="text" value="{{ form.lot }}" maxlength="100"
+                 autocomplete="off" placeholder="Ej.: Potrero Norte" class="{% if errors.lot %}is-invalid{% endif %}">
+          {% if errors.lot %}<p class="field-error">{{ errors.lot }}</p>{% endif %}
+        </div>
+
+        <div class="field">
+          <label for="status">Estado <span class="req" aria-hidden="true">*</span></label>
+          <select id="status" name="status" required class="{% if errors.status %}is-invalid{% endif %}"
+                  {% if errors.status %}aria-invalid="true" aria-describedby="status_error"{% endif %}>
+            {% for value in ['Activo', 'Vendido', 'Fallecido'] %}
+            <option value="{{ value }}"{% if form.status == value %} selected{% endif %}>{{ value }}</option>
+            {% endfor %}
+          </select>
+          {% if errors.status %}<p class="field-error" id="status_error">{{ errors.status }}</p>{% endif %}
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend>
+        <span class="form-section__num">03</span>
+        <span><strong>Notas</strong><small>Señales, origen, observaciones del manejo.</small></span>
+      </legend>
+      <div class="field">
+        <label for="notes">Notas <span class="field-optional">opcional</span></label>
+        <textarea id="notes" name="notes" rows="4" maxlength="1000" placeholder="Ej.: Comprado en feria de San Pedro, marzo 2025.">{{ form.notes }}</textarea>
+        {% if errors.notes %}<p class="field-error">{{ errors.notes }}</p>{% endif %}
+      </div>
+    </fieldset>
+
+    <div class="form-actions">
+      <button class="btn btn--primary" type="submit">
+        {{ icon('check-plain', 18) }} {{ 'Registrar animal' if mode == 'new' else 'Guardar cambios' }}
+      </button>
+      <a class="btn btn--ghost" href="{{ url_for('animal_detail', animal_id=animal.id) if mode == 'edit' and animal else url_for('animals_list') }}">Cancelar</a>
+    </div>
+  </form>
+
+  <aside class="form-aside">
+    <div class="card tip-card">
+      <span class="tip-card__icon" aria-hidden="true">{{ icon('tag', 22) }}</span>
+      <h2>Sobre el arete</h2>
+      <p>Usa el mismo código que llevas en la oreja del animal. Si dos animales comparten arete, será difícil distinguir sus historiales.</p>
+    </div>
+    {% if mode == 'new' %}
+    <div class="card tip-card tip-card--soft">
+      <span class="tip-card__icon" aria-hidden="true">{{ icon('info', 22) }}</span>
+      <h2>¿Qué pasa después?</h2>
+      <p>Al guardar entrarás a la ficha individual, donde podrás registrar el primer pesaje y las vacunaciones con sus fechas.</p>
+    </div>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

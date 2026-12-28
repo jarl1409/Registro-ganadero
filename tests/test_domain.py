@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+from datetime import date
+
+from domain import (
+    age_info,
+    age_short,
+    calculate_reminders,
+    calculate_weight_metrics,
+    format_date,
+    format_date_long,
+    format_date_medium,
+    format_number,
+    format_signed,
+    parse_date,
+    parse_kg,
+    reminder_counts,
+    validate_animal_form,
+    validate_vaccination_form,
+    validate_weight_form,
+)
+
+
+def test_format_dates_and_numbers():
+    assert parse_date("2026-12-28") == date(2026, 12, 28)
+    assert parse_date("2026-2-8") is None
+    assert parse_date("2026-02-30") is None
+    assert parse_date(None) is None
+
+    assert format_date("2026-12-28") == "28/12/2026"
+    assert format_date_long("2026-12-28") == "28 de diciembre de 2026"
+    assert format_date_medium("2026-01-02") == "02 ene 2026"
+    assert format_date(None) == "—"
+
+    assert format_number(1234.5, 1) == "1.234,5"
+    assert format_number(0.0, 2) == "0,00"
+    assert format_number(None) == "—"
+    assert format_number("no-numero") == "—"
+
+    assert format_signed(10.0, 1) == "+10,0"
+    assert format_signed(-2.5, 2) == "−2,50"
+    assert format_signed(0, 1) == "0,0"
+    assert format_signed(None) == "—"
+
+
+def test_age_calculation():
+    today = date(2026, 12, 28)
+    info = age_info("2024-12-28", today=today)
+    assert info["years"] == 2
+    assert info["months"] == 24
+    assert info["short"] == "2 a"
+    assert info["long"] == "2 años"
+
+    info = age_info("2024-09-15", today=today)
+    assert info["short"] == "2 a 3 m"
+    assert info["long"] == "2 años y 3 meses"
+
+    assert age_short("2026-11-20", today=today) == "1 mes"
+    assert age_short("2026-12-20", today=today) == "8 días"
+    assert age_short("2026-12-27", today=today) == "1 día"
+    assert age_short("2027-01-01", today=today) == "—"
+    assert age_short(None, today=today) == "—"
+
+
+def test_weight_metrics_with_unordered_rows():
+    weights = [
+        {"id": 2, "date": "2026-01-11", "kg": 310.0},
+        {"id": 3, "date": "2026-01-21", "kg": 308.0},
+        {"id": 1, "date": "2026-01-01", "kg": 300.0},
+    ]
+    metrics = calculate_weight_metrics(weights)
+
+    assert [row["date"] for row in metrics["rows_asc"]] == [
+        "2026-01-01",
+        "2026-01-11",
+        "2026-01-21",
+    ]
+    assert [row["date"] for row in metrics["rows_desc"]] == [
+        "2026-01-21",
+        "2026-01-11",
+        "2026-01-01",
+    ]
+
+    first, second, third = metrics["rows_asc"]
+    assert first["diff"] is None and first["adg"] is None
+    assert second["diff"] == 10.0
+    assert second["days_since_prev"] == 10
+    assert second["adg"] == 1.0
+    assert third["diff"] == -2.0
+    assert third["adg"] == -0.2
+
+    assert metrics["total_gain"] == 8.0
+    assert metrics["span_days"] == 20
+    assert metrics["avg_daily_gain"] == 0.4
+    assert metrics["count"] == 3
+
+
+def test_weight_metrics_empty_and_single():
+    empty = calculate_weight_metrics([])
+    assert empty["count"] == 0
+    assert empty["first"] is None
+    assert empty["total_gain"] is None
+
+    single = calculate_weight_metrics(
+        [{"id": 1, "date": "2026-01-01", "kg": 300.0}]
+    )
+    assert single["count"] == 1
+    assert single["last"]["kg"] == 300.0
+    assert single["total_gain"] is None
+    assert single["avg_daily_gain"] is None
+
+
+def test_reminders_only_latest_product_and_alert_window():
+    today = date(2026, 12, 28)
+    rows = [
+        # Producto A: la dosis más reciente está vencida; la antigua se ignora.
+        {"id": 1, "animal_id": 1, "date": "2026-01-01", "product": "Aftosa", "next_due_date": "2026-12-31"},
+        {"id": 2, "animal_id": 1, "date": "2026-06-01", "product": "aftosa", "next_due_date": "2026-12-20"},
+        # Producto B: vence dentro de 8 días.
+        {"id": 3, "animal_id": 1, "date": "2026-11-01", "product": "Clostridial", "next_due_date": "2027-01-05"},
+        # Producto C: vence hoy.
+        {"id": 4, "animal_id": 2, "date": "2026-11-01", "product": "Rabia", "next_due_date": "2026-12-28"},
+        # Producto D: falta más de 30 días, no entra en alertas.
+        {"id": 5, "animal_id": 2, "date": "2026-11-01", "product": "Leptospira", "next_due_date": "2027-03-01"},
+        # Producto E: la dosis más reciente no tiene próxima fecha; la antigua no debe sonar.
+        {"id": 6, "animal_id": 3, "date": "2025-01-01", "product": "Brucelosis", "next_due_date": "2025-02-01"},
+        {"id": 7, "animal_id": 3, "date": "2026-01-01", "product": "Brucelosis", "next_due_date": None},
+    ]
+    enriched, alerts = calculate_reminders(rows, today=today)
+
+    by_id = {row["id"]: row for row in enriched}
+    assert by_id[1]["reminder_state"] is None
+    assert by_id[2]["reminder_state"] == "overdue"
+    assert by_id[2]["reminder_days"] == -8
+    assert by_id[2]["reminder_label"] == "Vencida hace 8 días"
+    assert by_id[3]["reminder_state"] == "soon"
+    assert by_id[3]["reminder_label"] == "Vence en 8 días"
+    assert by_id[4]["reminder_state"] == "today"
+    assert by_id[4]["reminder_label"] == "Vence hoy"
+    assert by_id[5]["reminder_state"] == "later"
+    assert by_id[5]["reminder_label"] == "Vence el 01/03/2027"
+    assert by_id[6]["reminder_state"] is None
+    assert by_id[7]["reminder_state"] is None
+
+    assert [alert["id"] for alert in alerts] == [2, 4, 3]
+    assert reminder_counts(alerts) == {
+        "overdue": 1,
+        "today": 1,
+        "soon": 1,
+        "total": 3,
+    }
+
+
+def test_reminder_labels_singular_day():
+    today = date(2026, 12, 28)
+    _, alerts = calculate_reminders(
+        [
+            {"id": 1, "animal_id": 1, "date": "2026-12-01", "product": "A", "next_due_date": "2026-12-27"},
+            {"id": 2, "animal_id": 2, "date": "2026-12-01", "product": "B", "next_due_date": "2026-12-29"},
+        ],
+        today=today,
+    )
+    assert [a["reminder_label"] for a in alerts] == [
+        "Vencida hace 1 día",
+        "Vence en 1 día",
+    ]
+
+
+def test_validate_animal_form():
+    data, errors = validate_animal_form(
+        {
+            "ear_tag": "  a-001 ",
+            "name": "  Lucero   del   Norte ",
+            "sex": "Hembra",
+            "breed": "Brahman",
+            "birth_date": "",
+            "lot": "Norte",
+            "status": "Activo",
+            "notes": "Primera línea\nSegunda línea",
+        }
+    )
+    assert errors == {}
+    assert data["ear_tag"] == "A-001"
+    assert data["name"] == "Lucero del Norte"
+    assert data["birth_date"] == ""
+    assert data["notes"] == "Primera línea\nSegunda línea"
+
+    data, errors = validate_animal_form(
+        {"ear_tag": "", "sex": "Otro", "birth_date": "2999-01-01", "status": "Perdido"}
+    )
+    assert set(errors) == {"ear_tag", "sex", "status", "birth_date"}
+    assert "futura" in errors["birth_date"]
+
+
+def test_validate_weight_form():
+    data, errors = validate_weight_form(
+        {"date": "2020-01-15", "kg": "452,5", "operator": " ", "notes": "ok"}
+    )
+    assert errors == {}
+    assert data["kg"] == 452.5
+    assert data["operator"] == "Sin identificar"
+
+    for bad_kg in ("", "abc", "0", "-5", "3001", "nan", "inf"):
+        _, errors = validate_weight_form(
+            {"date": "2020-01-15", "kg": bad_kg, "operator": "", "notes": ""}
+        )
+        assert "kg" in errors, bad_kg
+
+    _, errors = validate_weight_form(
+        {"date": "2999-01-01", "kg": "400", "operator": "", "notes": ""}
+    )
+    assert "futura" in errors["date"]
+    assert parse_kg("1.234,5") is None
+    assert parse_kg("3000") == 3000.0
+
+
+def test_validate_vaccination_form():
+    data, errors = validate_vaccination_form(
+        {
+            "date": "2020-05-01",
+            "product": " Fiebre aftosa ",
+            "dose": "2 ml",
+            "vaccine_lot": "L-1",
+            "operator": "Luis",
+            "next_due_date": "2020-11-01",
+            "notes": "Refuerzo",
+        }
+    )
+    assert errors == {}
+    assert data["product"] == "Fiebre aftosa"
+    assert data["next_due_date"] == "2020-11-01"
+
+    data, errors = validate_vaccination_form(
+        {
+            "date": "2020-05-01",
+            "product": "",
+            "operator": "",
+            "next_due_date": "2020-04-01",
+        }
+    )
+    assert "product" in errors
+    assert "anterior" in errors["next_due_date"]
+
+    _, errors = validate_vaccination_form(
+        {"date": "2999-01-01", "product": "X", "next_due_date": "2020-01-01"}
+    )
+    assert "futura" in errors["date"]
+
+    data, errors = validate_vaccination_form(
+        {
+            "date": "2020-05-01",
+            "product": "X",
+            "operator": "",
+            "next_due_date": "",
+        }
+    )
+    assert errors == {}
+    assert data["next_due_date"] is None
+    assert data["operator"] == "Sin identificar"

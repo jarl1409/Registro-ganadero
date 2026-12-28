@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a5c68">
+  <title>{% block title %}El Manantial{% endblock %} · Cuaderno de ganado</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+  <header class="topbar">
+    <div class="topbar__inner container">
+      <a class="brand" href="{{ url_for('dashboard') }}" aria-label="El Manantial, ir al panel">
+        <span class="brand__mark" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 40 40" fill="none">
+            <rect x="5" y="4" width="30" height="32" rx="9" fill="currentColor"/>
+            <circle cx="20" cy="11" r="2.2" fill="#f0fbfb"/>
+            <path d="M14 19v11M26 19v11M14 24.5h12" stroke="#f0fbfb" stroke-width="2.6" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="brand__text">
+          <strong>El Manantial</strong>
+          <small>Cuaderno de ganado</small>
+        </span>
+      </a>
+
+      <nav class="nav" aria-label="Navegación principal">
+        <a class="nav__link{% if active == 'dashboard' %} is-active{% endif %}" href="{{ url_for('dashboard') }}"{% if active == 'dashboard' %} aria-current="page"{% endif %}>Panel</a>
+        <a class="nav__link{% if active == 'animals' %} is-active{% endif %}" href="{{ url_for('animals_list') }}"{% if active == 'animals' %} aria-current="page"{% endif %}>Animales</a>
+        <a class="nav__link{% if active == 'datos' %} is-active{% endif %}" href="{{ url_for('datos') }}"{% if active == 'datos' %} aria-current="page"{% endif %}>Datos</a>
+      </nav>
+
+      <button class="operator" type="button" data-operator-button title="Cambiar el nombre de operador en este navegador">
+        <span class="operator__dot" aria-hidden="true"></span>
+        <span class="operator__text">
+          <small>Operador</small>
+          <span data-operator-name>Sin identificar</span>
+        </span>
+        <span class="operator__edit" aria-hidden="true">Cambiar</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="contenido" class="container main">
+    {% if notices %}
+    <div class="notices" aria-live="polite">
+      {% for notice in notices %}
+      <div class="notice notice--{{ notice.kind }}" role="{{ 'alert' if notice.kind == 'error' else 'status' }}">
+        <span class="notice__icon" aria-hidden="true">
+          {% if notice.kind == 'error' %}!{% else %}✓{% endif %}
+        </span>
+        <p>{{ notice.message }}</p>
+        <button class="notice__close" type="button" data-dismiss-notice aria-label="Cerrar aviso">×</button>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <p><strong>El Manantial</strong> · Cuaderno de ganado bovino</p>
+      <p class="footer__meta">
+        <span class="footer__dot" aria-hidden="true"></span>
+        Almacenamiento: {{ backend_label }}
+      </p>
+    </div>
+  </footer>
+
+  {% block scripts %}{% endblock %}
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>

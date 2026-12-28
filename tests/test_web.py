@@ -1,0 +1,615 @@
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+
+from conftest import animal_id_from, offset_iso, today_iso
+
+
+def body(response) -> str:
+    return response.get_data(as_text=True)
+
+
+def test_empty_dashboard_health_assets_and_security_headers(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    html = body(response)
+    assert "Resumen de la finca" in html
+    assert "Empieza con tu primer animal" in html
+    assert "Registrar mi primer animal" in html
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Content-Security-Policy"].startswith("default-src 'self'")
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "SAMEORIGIN"
+
+    health = client.get("/salud")
+    assert health.status_code == 200
+    assert health.get_json() == {"status": "ok", "database": "SQLite local"}
+
+    assert client.get("/css/app.css").status_code == 200
+    assert client.get("/js/app.js").status_code == 200
+    chart = client.get("/js/chart.umd.min.js")
+    assert chart.status_code == 200
+    assert len(chart.data) > 100000
+
+    favicon = client.get("/favicon.ico")
+    assert favicon.status_code == 302
+    assert favicon.headers["Location"].endswith("/favicon.svg")
+
+    missing = client.get("/ruta-que-no-existe")
+    assert missing.status_code == 404
+    assert "No encontramos esa página" in body(missing)
+
+
+def test_create_animal_and_view_detail(client, add_animal):
+    response = add_animal(
+        " a-001 ",
+        name="Lucero",
+        sex="Hembra",
+        breed="Brahman",
+        birth_date="2024-12-28",
+        lot="Norte",
+        notes="Tranquila, buena madre.",
+    )
+    assert response.status_code == 302
+    animal_id = animal_id_from(response)
+
+    page = client.get(response.headers["Location"])
+    assert page.status_code == 200
+    html = body(page)
+    for text in [
+        "A-001",
+        "Lucero",
+        "Brahman",
+        "Hembra",
+        "Lote Norte",
+        "28/12/2024",
+        "Tranquila, buena madre.",
+        "Animal registrado correctamente.",
+        "Registrar pesaje",
+        "Registrar vacunación",
+        "Sin pesajes registrados",
+    ]:
+        assert text in html
+
+    listing = client.get("/animales")
+    listing_html = body(listing)
+    assert listing.status_code == 200
+    assert "A-001" in listing_html
+    assert "Lucero" in listing_html
+    assert "Sin pesajes" in listing_html
+
+
+def test_animal_validation_duplicates_and_edit(client, add_animal):
+    first = add_animal("A-001")
+    first_id = animal_id_from(first)
+
+    duplicate = add_animal("a-001", name="Otra")
+    assert duplicate.status_code == 422
+    assert "Ya existe un animal activo con ese arete." in body(duplicate)
+
+    invalid = client.post(
+        "/animales/nuevo",
+        data={
+            "ear_tag": "",
+            "sex": "",
+            "status": "Activo",
+            "birth_date": "2999-01-01",
+        },
+    )
+    assert invalid.status_code == 422
+    invalid_html = body(invalid)
+    assert "El arete es obligatorio." in invalid_html
+    assert "Selecciona el sexo del animal." in invalid_html
+    assert "La fecha de nacimiento no puede ser futura." in invalid_html
+
+    second = add_animal("B-002", name="Tornado", sex="Macho")
+    second_id = animal_id_from(second)
+
+    # Editar B-002 con el arete de A-001 debe fallar.
+    collision = client.post(
+        f"/animales/{second_id}/editar",
+        data={
+            "ear_tag": "A-001",
+            "name": "Tornado",
+            "sex": "Macho",
+            "breed": "Angus",
+            "birth_date": "",
+            "lot": "Sur",
+            "status": "Activo",
+            "notes": "",
+        },
+    )
+    assert collision.status_code == 422
+    assert "Ya existe otro animal activo con ese arete." in body(collision)
+
+    edit_page = client.get(f"/animales/{second_id}/editar")
+    assert edit_page.status_code == 200
+    assert "Editar ficha" in body(edit_page)
+    assert 'value="B-002"' in body(edit_page)
+
+    updated = client.post(
+        f"/animales/{second_id}/editar",
+        data={
+            "ear_tag": "B-002",
+            "name": "Tornado II",
+            "sex": "Macho",
+            "breed": "Angus",
+            "birth_date": "2023-03-10",
+            "lot": "Sur",
+            "status": "Vendido",
+            "notes": "Vendido en feria.",
+        },
+    )
+    assert updated.status_code == 302
+    detail = client.get(updated.headers["Location"])
+    assert detail.status_code == 200
+    html = body(detail)
+    assert "Tornado II" in html
+    assert "Vendido" in html
+    assert "Angus" in html
+    assert "Ficha del animal actualizada." in html
+    assert "Vendido en feria." in html
+    assert first_id != second_id
+
+
+def test_animal_delete_is_soft_and_tag_can_be_reused(client, add_animal):
+    first = add_animal("A-001", name="Lucero")
+    first_id = animal_id_from(first)
+
+    weight = client.post(
+        f"/animales/{first_id}/pesos",
+        data={"date": offset_iso(-5), "kg": "320", "operator": "Ana", "notes": ""},
+    )
+    assert weight.status_code == 302
+    vaccine = client.post(
+        f"/animales/{first_id}/vacunaciones",
+        data={
+            "date": offset_iso(-5),
+            "product": "Aftosa",
+            "dose": "2 ml",
+            "vaccine_lot": "",
+            "operator": "Ana",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert vaccine.status_code == 302
+
+    deleted = client.post(f"/animales/{first_id}/eliminar")
+    assert deleted.status_code == 302
+    listing = client.get(deleted.headers["Location"])
+    assert "Animal eliminado del listado" in body(listing)
+    assert "A-001" not in body(listing)
+
+    gone = client.get(f"/animales/{first_id}")
+    assert gone.status_code == 404
+    assert "No encontramos esa página" in body(gone)
+
+    # El arete se puede volver a usar en un animal nuevo.
+    reused = add_animal("A-001", name="Nueva Lucero")
+    assert reused.status_code == 302
+    new_id = animal_id_from(reused)
+    assert new_id != first_id
+    new_detail = client.get(reused.headers["Location"])
+    assert "Nueva Lucero" in body(new_detail)
+
+    # El respaldo incluye al animal archivado y todos sus registros.
+    backup = client.get("/exportar/respaldo.json")
+    assert backup.status_code == 200
+    payload = json.loads(backup.get_data(as_text=True))
+    assert payload["version"] == 1
+    assert "generado_en" in payload
+    assert len(payload["animales"]) == 2
+    archived = next(a for a in payload["animales"] if a["id"] == first_id)
+    assert archived["is_deleted"] == 1
+    assert len(payload["pesajes"]) == 1
+    assert payload["pesajes"][0]["animal_id"] == first_id
+    assert len(payload["vacunaciones"]) == 1
+    assert payload["vacunaciones"][0]["animal_id"] == first_id
+
+    # El CSV de animales solo muestra al activo.
+    csv_response = client.get("/exportar/animales.csv")
+    rows = list(csv.reader(io.StringIO(csv_response.get_data(as_text=True).lstrip("\ufeff")), delimiter=";"))
+    assert len(rows) == 2
+    assert rows[1][1] == "A-001"
+    assert rows[1][2] == "Nueva Lucero"
+
+
+def test_weight_flow(client, add_animal):
+    animal = add_animal("A-001")
+    animal_id = animal_id_from(animal)
+    base = f"/animales/{animal_id}"
+
+    first = client.post(
+        f"{base}/pesos",
+        data={"date": offset_iso(-10), "kg": "300", "operator": "", "notes": "Inicial"},
+    )
+    assert first.status_code == 302
+    page = client.get(first.headers["Location"])
+    html = body(page)
+    assert "Pesaje registrado." in html
+    assert "300,0" in html
+    assert "Sin identificar" in html
+    assert "Primer pesaje" in html
+
+    second = client.post(
+        f"{base}/pesos",
+        data={"date": today_iso(), "kg": "310,0", "operator": "Ana", "notes": ""},
+    )
+    assert second.status_code == 302
+    html = body(client.get(second.headers["Location"]))
+    assert "+10,0" in html
+    assert "+1,00" in html
+    assert "310,0" in html
+    assert "10 días de control" in html
+    assert 'id="weightChart"' in html
+    assert "Ana" in html
+
+    # Un segundo pesaje del mismo día se rechaza y no se guarda.
+    duplicate = client.post(
+        f"{base}/pesos",
+        data={"date": today_iso(), "kg": "400", "operator": "Ana", "notes": ""},
+    )
+    assert duplicate.status_code == 422
+    assert "Ya existe un pesaje para ese día." in body(duplicate)
+    weights_csv = client.get("/exportar/pesajes.csv").get_data(as_text=True)
+    rows = list(csv.reader(io.StringIO(weights_csv.lstrip("\ufeff")), delimiter=";"))
+    assert len(rows) == 3
+    assert rows[2][3] == "310,00"
+
+    invalid_kg = client.post(
+        f"{base}/pesos",
+        data={"date": offset_iso(-1), "kg": "abc", "operator": "", "notes": ""},
+    )
+    assert invalid_kg.status_code == 422
+    assert "Ingresa un peso válido en kg" in body(invalid_kg)
+
+    future = client.post(
+        f"{base}/pesos",
+        data={"date": offset_iso(1), "kg": "350", "operator": "", "notes": ""},
+    )
+    assert future.status_code == 422
+    assert "La fecha del pesaje no puede ser futura." in body(future)
+
+    # Editar el pesaje más reciente (id mayor).
+    detail_html = body(client.get(base))
+    weight_ids = [int(x) for x in re.findall(r"/pesos/(\d+)/editar", detail_html)]
+    assert len(weight_ids) == 2
+    newest_id, oldest_id = weight_ids
+
+    edit_page = client.get(f"/pesos/{newest_id}/editar")
+    assert edit_page.status_code == 200
+    assert "Editar pesaje" in body(edit_page)
+    assert 'value="310.0"' in body(edit_page)
+
+    edited = client.post(
+        f"/pesos/{newest_id}/editar",
+        data={"date": today_iso(), "kg": "315", "operator": "Ana", "notes": "Corregido"},
+    )
+    assert edited.status_code == 302
+    html = body(client.get(edited.headers["Location"]))
+    assert "Pesaje actualizado." in html
+    assert "+15,0" in html
+    assert "+1,50" in html
+    assert "Corregido" in html
+
+    collision = client.post(
+        f"/pesos/{newest_id}/editar",
+        data={"date": offset_iso(-10), "kg": "315", "operator": "Ana", "notes": ""},
+    )
+    assert collision.status_code == 422
+    assert "Ya existe otro pesaje para ese animal en esa fecha." in body(collision)
+
+    deleted = client.post(f"/pesos/{oldest_id}/eliminar")
+    assert deleted.status_code == 302
+    html = body(client.get(deleted.headers["Location"]))
+    assert "Pesaje eliminado." in html
+    assert "Primer pesaje" in html
+    weights_csv = client.get("/exportar/pesajes.csv").get_data(as_text=True)
+    rows = list(csv.reader(io.StringIO(weights_csv.lstrip("\ufeff")), delimiter=";"))
+    assert len(rows) == 2
+    assert rows[1][3] == "315,00"
+
+
+def test_vaccination_flow_reminders_edit_and_delete(client, add_animal):
+    animal_a = animal_id_from(add_animal("A-001"))
+    animal_b = animal_id_from(add_animal("A-002"))
+    base_a = f"/animales/{animal_a}"
+    base_b = f"/animales/{animal_b}"
+
+    first = client.post(
+        f"{base_a}/vacunaciones",
+        data={
+            "date": offset_iso(-5),
+            "product": "Fiebre aftosa",
+            "dose": "2 ml",
+            "vaccine_lot": "L-1",
+            "operator": "Luis",
+            "next_due_date": offset_iso(-1),
+            "notes": "Refuerzo anual",
+        },
+    )
+    assert first.status_code == 302
+    html = body(client.get(first.headers["Location"]))
+    assert "Vacunación registrada." in html
+    assert "Fiebre aftosa" in html
+    assert "Vencida hace 1 día" in html
+    assert "Lote L-1" in html
+    assert "2 ml" in html
+    assert "Luis" in html
+
+    dashboard = body(client.get("/"))
+    assert "Fiebre aftosa" in dashboard
+    assert "A-001" in dashboard
+    assert "Vencida hace 1 día" in dashboard
+
+    soon = client.post(
+        f"{base_b}/vacunaciones",
+        data={
+            "date": offset_iso(-2),
+            "product": "Clostridial",
+            "dose": "",
+            "vaccine_lot": "",
+            "operator": "Luis",
+            "next_due_date": offset_iso(10),
+            "notes": "",
+        },
+    )
+    assert soon.status_code == 302
+    dashboard = body(client.get("/"))
+    assert "Clostridial" in dashboard
+    assert "Vence en 10 días" in dashboard
+
+    # Una dosis más reciente del mismo producto (sin mayúsculas/distinción) silencia el aviso anterior.
+    newer = client.post(
+        f"{base_a}/vacunaciones",
+        data={
+            "date": offset_iso(-1),
+            "product": "FIEBRE AFTOSA",
+            "dose": "2 ml",
+            "vaccine_lot": "L-2",
+            "operator": "Luis",
+            "next_due_date": "",
+            "notes": "Dosis anual",
+        },
+    )
+    assert newer.status_code == 302
+    html = body(client.get(f"{base_a}"))
+    assert "Vencida hace 1 día" not in html
+    dashboard = body(client.get("/"))
+    assert "Vencida hace 1 día" not in dashboard
+    assert "Clostridial" in dashboard
+
+    detail_html = body(client.get(base_a))
+    vaccination_ids = [int(x) for x in re.findall(r"/vacunaciones/(\d+)/editar", detail_html)]
+    assert len(vaccination_ids) == 2
+    newest_id, oldest_id = vaccination_ids
+
+    edit_page = client.get(f"/vacunaciones/{newest_id}/editar")
+    assert edit_page.status_code == 200
+    assert "Editar vacunación" in body(edit_page)
+    assert 'value="FIEBRE AFTOSA"' in body(edit_page)
+
+    invalid_edit = client.post(
+        f"/vacunaciones/{newest_id}/editar",
+        data={
+            "date": offset_iso(-1),
+            "product": "Fiebre aftosa",
+            "dose": "2 ml",
+            "vaccine_lot": "L-2",
+            "operator": "Luis",
+            "next_due_date": offset_iso(-3),
+            "notes": "",
+        },
+    )
+    assert invalid_edit.status_code == 422
+    assert "no puede ser anterior a la vacunación" in body(invalid_edit)
+
+    edited = client.post(
+        f"/vacunaciones/{newest_id}/editar",
+        data={
+            "date": offset_iso(-1),
+            "product": "Fiebre aftosa",
+            "dose": "2 ml",
+            "vaccine_lot": "L-2",
+            "operator": "Luis",
+            "next_due_date": offset_iso(5),
+            "notes": "Dosis anual",
+        },
+    )
+    assert edited.status_code == 302
+    html = body(client.get(edited.headers["Location"]))
+    assert "Vacunación actualizada." in html
+    assert "Vence en 5 días" in html
+
+    invalid = client.post(
+        f"{base_a}/vacunaciones",
+        data={
+            "date": offset_iso(1),
+            "product": "",
+            "dose": "",
+            "vaccine_lot": "",
+            "operator": "",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert invalid.status_code == 422
+    invalid_html = body(invalid)
+    assert "La fecha de vacunación no puede ser futura." in invalid_html
+    assert "El producto o vacuna es obligatorio." in invalid_html
+
+    deleted = client.post(f"/vacunaciones/{oldest_id}/eliminar")
+    assert deleted.status_code == 302
+    html = body(client.get(deleted.headers["Location"]))
+    assert "Vacunación eliminada." in html
+    assert "Vence en 5 días" in html
+
+    csv_text = client.get("/exportar/vacunaciones.csv").get_data(as_text=True)
+    rows = list(csv.reader(io.StringIO(csv_text.lstrip("\ufeff")), delimiter=";"))
+    assert len(rows) == 3  # cabecera + A-001 + A-002
+    assert rows[0][0] == "Arete"
+    assert rows[1][0] == "A-001"
+    assert rows[1][3] == "Fiebre aftosa"
+    assert rows[1][7].count("/") == 2
+
+
+def test_list_filters_search_and_dashboard_activity(client, add_animal):
+    a = animal_id_from(
+        add_animal("A-001", name="Lucero", breed="Brahman", lot="Norte", status="Activo")
+    )
+    animal_id_from(add_animal("B-002", name="Tornado", breed="Angus", lot="Sur", status="Vendido"))
+    animal_id_from(add_animal("C-003", name="Estrella", breed="Holstein", lot="Norte", status="Fallecido"))
+
+    default = body(client.get("/animales"))
+    assert "A-001" in default
+    assert "B-002" not in default
+    assert "C-003" not in default
+
+    todos = body(client.get("/animales", query_string={"estado": "Todos"}))
+    for tag in ("A-001", "B-002", "C-003"):
+        assert tag in todos
+
+    vendidos = body(client.get("/animales", query_string={"estado": "Vendido"}))
+    assert "B-002" in vendidos
+    assert "A-001" not in vendidos
+
+    search = body(client.get("/animales", query_string={"estado": "Todos", "q": "brahman"}))
+    assert "A-001" in search
+    assert "B-002" not in search
+    assert "C-003" not in search
+
+    search_lot = body(client.get("/animales", query_string={"estado": "Todos", "q": "norte"}))
+    assert "A-001" in search_lot
+    assert "C-003" in search_lot
+    assert "B-002" not in search_lot
+
+    wildcard = body(client.get("/animales", query_string={"estado": "Todos", "q": "%"}))
+    assert "Sin resultados" in wildcard
+    assert "A-001" not in wildcard
+
+    client.post(
+        f"/animales/{a}/pesos",
+        data={"date": offset_iso(-1), "kg": "330", "operator": "Ana", "notes": ""},
+    )
+    client.post(
+        f"/animales/{a}/vacunaciones",
+        data={
+            "date": offset_iso(-1),
+            "product": "Rabia",
+            "dose": "",
+            "vaccine_lot": "",
+            "operator": "Ana",
+            "next_due_date": offset_iso(12),
+            "notes": "",
+        },
+    )
+
+    listing = body(client.get("/animales"))
+    assert "330,0 kg" in listing
+    assert "Vence en 12 días" in listing
+
+    dashboard = body(client.get("/"))
+    assert "Pesaje registrado" in dashboard
+    assert "Vacunación aplicada" in dashboard
+    assert "Rabia" in dashboard
+    assert "Vence en 12 días" in dashboard
+
+
+def test_unknown_records_return_404(client, add_animal):
+    assert client.get("/animales/999").status_code == 404
+    assert client.get("/animales/999/editar").status_code == 404
+    assert client.post("/animales/999/pesos", data={"date": today_iso(), "kg": "300"}).status_code == 404
+    assert client.get("/pesos/999/editar").status_code == 404
+    assert client.post("/pesos/999/eliminar").status_code == 404
+    assert client.get("/vacunaciones/999/editar").status_code == 404
+    assert client.post("/vacunaciones/999/eliminar").status_code == 404
+
+    animal_id = animal_id_from(add_animal("A-001"))
+    assert client.get(f"/animales/{animal_id}/editar").status_code == 200
+    assert client.post("/animales/999/eliminar").status_code == 404
+
+
+def test_datos_page_and_csv_headers(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-001", name="Lucero", breed="Brahman"))
+    client.post(
+        f"/animales/{animal_id}/pesos",
+        data={"date": offset_iso(-3), "kg": "300", "operator": "Ana", "notes": "Nota; con punto y coma"},
+    )
+    client.post(
+        f"/animales/{animal_id}/vacunaciones",
+        data={
+            "date": offset_iso(-3),
+            "product": "Aftosa",
+            "dose": "2 ml",
+            "vaccine_lot": "L-9",
+            "operator": "Ana",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+
+    page = client.get("/datos")
+    assert page.status_code == 200
+    html = body(page)
+    assert "Datos y respaldo" in html
+    assert "Respaldo JSON" in html
+    assert "SQLite local" in html
+    assert "1 animales" in html
+
+    animals_csv = client.get("/exportar/animales.csv")
+    assert animals_csv.status_code == 200
+    assert animals_csv.headers["Content-Disposition"].startswith('attachment; filename="animales-')
+    assert "text/csv" in animals_csv.headers["Content-Type"]
+    assert animals_csv.data.startswith(b"\xef\xbb\xbf")
+    first_line = animals_csv.get_data(as_text=True).lstrip("\ufeff").splitlines()[0]
+    assert first_line.startswith("ID;Arete;Nombre;Sexo;Raza;")
+    assert "Último peso (kg)" in first_line
+
+    weights_csv = client.get("/exportar/pesajes.csv")
+    assert weights_csv.status_code == 200
+    rows = list(csv.reader(io.StringIO(weights_csv.get_data(as_text=True).lstrip("\ufeff")), delimiter=";"))
+    assert rows[0] == ["Arete", "Nombre", "Fecha", "Peso (kg)", "Operador", "Notas"]
+    assert rows[1][3] == "300,00"
+    assert rows[1][5] == "Nota; con punto y coma"
+
+    backup = client.get("/exportar/respaldo.json")
+    assert backup.status_code == 200
+    assert backup.headers["Content-Disposition"].startswith('attachment; filename="respaldo-ganaderia-')
+    payload = json.loads(backup.get_data(as_text=True))
+    assert set(payload) == {"generado_en", "version", "animales", "pesajes", "vacunaciones"}
+    assert payload["pesajes"][0]["kg"] == 300.0
+    assert payload["vacunaciones"][0]["next_due_date"] is None
+
+
+def test_vercel_without_turso_config_shows_helpful_error(monkeypatch, tmp_path):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "never-used.db"))
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+
+    from web import create_app
+
+    app = create_app({"TESTING": True})
+    client = app.test_client()
+
+    response = client.get("/")
+    assert response.status_code == 503
+    html = body(response)
+    assert "Falta configurar la base de datos" in html
+    assert "TURSO_DATABASE_URL" in html
+    assert "TURSO_AUTH_TOKEN" in html
+    assert "SQLite" in html
+
+    health = client.get("/salud")
+    assert health.status_code == 503
+    assert health.get_json() == {"status": "error", "database": "Sin configurar"}
+
+    monkeypatch.setenv("TURSO_DATABASE_URL", "libsql://ejemplo.turso.io")
+    app = create_app({"TESTING": True})
+    response = app.test_client().get("/")
+    assert response.status_code == 503
+    assert "TURSO_AUTH_TOKEN" in body(response)

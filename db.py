@@ -1,0 +1,190 @@
+"""Capa de datos: SQLite local para desarrollo y Turso para producción.
+
+La misma interfaz (conexiones DB-API con parámetros `?`) sirve para ambos
+motores. En Vercel las variables TURSO_DATABASE_URL y TURSO_AUTH_TOKEN son
+obligatorias; nunca se escribe un archivo local allí.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+DB_INTEGRITY_ERRORS: tuple[type[Exception], ...] = (sqlite3.IntegrityError,)
+
+try:  # El paquete solo se usa cuando hay configuración remota.
+    from turso_serverless import IntegrityError as _TursoIntegrityError
+
+    DB_INTEGRITY_ERRORS += (_TursoIntegrityError,)
+except Exception:  # pragma: no cover - depende del entorno de ejecución
+    pass
+
+
+class ConfigError(RuntimeError):
+    """Falta configuración necesaria para conectar con la base de datos."""
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS animals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ear_tag TEXT NOT NULL COLLATE NOCASE,
+    name TEXT NOT NULL DEFAULT '',
+    sex TEXT NOT NULL CHECK (sex IN ('Macho', 'Hembra')),
+    breed TEXT NOT NULL DEFAULT '',
+    birth_date TEXT,
+    lot TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Activo' CHECK (status IN ('Activo', 'Vendido', 'Fallecido')),
+    notes TEXT NOT NULL DEFAULT '',
+    is_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_animals_ear_tag_active
+    ON animals (ear_tag COLLATE NOCASE)
+    WHERE is_deleted = 0;
+
+CREATE INDEX IF NOT EXISTS idx_animals_status
+    ON animals (is_deleted, status);
+
+CREATE TABLE IF NOT EXISTS weights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    animal_id INTEGER NOT NULL REFERENCES animals(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    kg REAL NOT NULL CHECK (kg > 0),
+    operator TEXT NOT NULL DEFAULT 'Sin identificar',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (animal_id, date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_weights_animal_date
+    ON weights (animal_id, date DESC);
+
+CREATE TABLE IF NOT EXISTS vaccinations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    animal_id INTEGER NOT NULL REFERENCES animals(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    product TEXT NOT NULL,
+    dose TEXT NOT NULL DEFAULT '',
+    vaccine_lot TEXT NOT NULL DEFAULT '',
+    operator TEXT NOT NULL DEFAULT 'Sin identificar',
+    next_due_date TEXT,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_vaccinations_animal_date
+    ON vaccinations (animal_id, date DESC);
+"""
+
+
+def _is_vercel() -> bool:
+    return bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+
+
+def _remote_config() -> tuple[str, str] | None:
+    url = (os.environ.get("TURSO_DATABASE_URL") or "").strip()
+    token = (os.environ.get("TURSO_AUTH_TOKEN") or "").strip()
+    if url:
+        if not token:
+            raise ConfigError(
+                "Falta la variable TURSO_AUTH_TOKEN. Créala junto a la base de "
+                "datos en Turso y agrégala a las variables de entorno."
+            )
+        return url, token
+    if _is_vercel():
+        raise ConfigError(
+            "Falta configurar la base de datos Turso. En Vercel define "
+            "TURSO_DATABASE_URL y TURSO_AUTH_TOKEN (Turso Free, sin tarjeta)."
+        )
+    return None
+
+
+def backend_name() -> str:
+    try:
+        return "Turso" if _remote_config() else "SQLite local"
+    except ConfigError:
+        return "Sin configurar"
+
+
+def database_path() -> Path:
+    configured = (os.environ.get("DATABASE_PATH") or "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path(__file__).resolve().parent / "instance" / "ganaderia.db"
+
+
+def connect():
+    """Abre una conexión nueva. El llamador debe cerrarla."""
+    remote = _remote_config()
+    if remote:
+        import turso_serverless
+
+        url, token = remote
+        connection = turso_serverless.connect(url, auth_token=token)
+        connection.row_factory = turso_serverless.Row
+        return connection
+
+    path = database_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 10000")
+    return connection
+
+
+def init_db() -> None:
+    """Crea las tablas e índices si aún no existen (idempotente)."""
+    connection = connect()
+    try:
+        if not _remote_config():
+            # WAL mejora la concurrencia local; en Turso no aplica.
+            try:
+                connection.execute("PRAGMA journal_mode = WAL")
+            except Exception:
+                pass
+        connection.executescript(SCHEMA)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _row_to_dict(row) -> dict | None:
+    if row is None:
+        return None
+    if isinstance(row, dict):
+        return dict(row)
+    keys = row.keys()
+    return {key: row[key] for key in keys}
+
+
+def fetch_all(connection, sql: str, params: tuple | list = ()) -> list[dict]:
+    cursor = connection.execute(sql, params)
+    try:
+        return [_row_to_dict(row) for row in cursor.fetchall()]
+    finally:
+        cursor.close()
+
+
+def fetch_one(connection, sql: str, params: tuple | list = ()) -> dict | None:
+    cursor = connection.execute(sql, params)
+    try:
+        return _row_to_dict(cursor.fetchone())
+    finally:
+        cursor.close()
+
+
+def execute_write(connection, sql: str, params: tuple | list = ()) -> int | None:
+    """Ejecuta una escritura y confirma. Devuelve lastrowid si lo hay."""
+    cursor = connection.execute(sql, params)
+    try:
+        rowid = cursor.lastrowid
+    finally:
+        cursor.close()
+    connection.commit()
+    return rowid

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Editar vacunación · {{ animal.ear_tag }}{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('animal_detail', animal_id=animal.id) }}#sanidad">{{ icon('arrow-left', 16) }} {{ animal.ear_tag }}{% if animal.name %} · {{ animal.name }}{% endif %}</a>
+  <span aria-hidden="true">/</span>
+  <span>Editar vacunación</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Historial sanitario</p>
+    <h1>Editar vacunación</h1>
+    <p class="lede">Actualiza la dosis aplicada a <strong>{{ animal.ear_tag }}</strong> o su próxima fecha prevista.</p>
+  </div>
+</section>
+
+<div class="form-layout">
+  <form class="card form-card form-card--wide" method="post" action="{{ url_for('vaccination_edit', vaccination_id=vaccination.id) }}">
+    {% if errors %}
+    <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados antes de guardar.</div>
+    {% endif %}
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="edit-vacuna-date">Fecha de aplicación <span class="req" aria-hidden="true">*</span></label>
+        <input id="edit-vacuna-date" name="date" type="date" value="{{ form.date }}" max="{{ today_iso }}" required
+               class="{% if errors.date %}is-invalid{% endif %}"
+               {% if errors.date %}aria-invalid="true" aria-describedby="edit-vacuna-date-error"{% endif %}>
+        {% if errors.date %}<p class="field-error" id="edit-vacuna-date-error">{{ errors.date }}</p>{% endif %}
+      </div>
+
+      <div class="field">
+        <label for="edit-vacuna-next">Próxima dosis <span class="field-optional">opcional</span></label>
+        <input id="edit-vacuna-next" name="next_due_date" type="date" value="{{ form.next_due_date }}"
+               class="{% if errors.next_due_date %}is-invalid{% endif %}"
+               {% if errors.next_due_date %}aria-invalid="true" aria-describedby="edit-vacuna-next-error"{% endif %}>
+        {% if errors.next_due_date %}
+        <p class="field-error" id="edit-vacuna-next-error">{{ errors.next_due_date }}</p>
+        {% else %}
+        <p class="field-help">Déjala vacía si no hay una nueva dosis prevista.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="edit-vacuna-product">Producto o vacuna <span class="req" aria-hidden="true">*</span></label>
+      <input id="edit-vacuna-product" name="product" type="text" value="{{ form.product }}" maxlength="120" required
+             autocomplete="off" class="{% if errors.product %}is-invalid{% endif %}"
+             {% if errors.product %}aria-invalid="true" aria-describedby="edit-vacuna-product-error"{% endif %}>
+      {% if errors.product %}<p class="field-error" id="edit-vacuna-product-error">{{ errors.product }}</p>{% endif %}
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="edit-vacuna-dose">Dosis <span class="field-optional">opcional</span></label>
+        <input id="edit-vacuna-dose" name="dose" type="text" value="{{ form.dose }}" maxlength="80" autocomplete="off"
+               class="{% if errors.dose %}is-invalid{% endif %}">
+        {% if errors.dose %}<p class="field-error">{{ errors.dose }}</p>{% endif %}
+      </div>
+
+      <div class="field">
+        <label for="edit-vacuna-lot">Lote de vacuna <span class="field-optional">opcional</span></label>
+        <input id="edit-vacuna-lot" name="vaccine_lot" type="text" value="{{ form.vaccine_lot }}" maxlength="80" autocomplete="off"
+               class="{% if errors.vaccine_lot %}is-invalid{% endif %}">
+        {% if errors.vaccine_lot %}<p class="field-error">{{ errors.vaccine_lot }}</p>{% endif %}
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="edit-vacuna-operator">Operador</label>
+      <input id="edit-vacuna-operator" name="operator" type="text" value="{{ form.operator }}" maxlength="100" autocomplete="name">
+    </div>
+
+    <div class="field">
+      <label for="edit-vacuna-notes">Notas <span class="field-optional">opcional</span></label>
+      <textarea id="edit-vacuna-notes" name="notes" rows="4" maxlength="1000">{{ form.notes }}</textarea>
+    </div>
+
+    <div class="form-actions">
+      <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} Guardar cambios</button>
+      <a class="btn btn--ghost" href="{{ url_for('animal_detail', animal_id=animal.id) }}#sanidad">Cancelar</a>
+    </div>
+  </form>
+
+  <aside class="form-aside">
+    <div class="card tip-card tip-card--soft">
+      <span class="tip-card__icon" aria-hidden="true">{{ icon('info', 22) }}</span>
+      <h2>Recordatorios</h2>
+      <p>Solo la vacunación más reciente de cada producto genera el aviso de próxima dosis. Si registras un refuerzo con otra fecha, el aviso anterior deja de mostrarse.</p>
+    </div>
+  </aside>
+</div>
+{% endblock %}

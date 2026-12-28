@@ -1,0 +1,120 @@
+# El Manantial · Cuaderno de ganado bovino
+
+Aplicación web para llevar el registro de ganado bovino: animales, pesajes y vacunaciones con fecha, ficha individual con curva de peso y ganancia diaria, recordatorios de próximas dosis, búsqueda, filtros y exportación a CSV/JSON.
+
+- **Interfaz:** español, responsive, sin dependencias de CDN (Chart.js incluido en `public/js/`).
+- **Multiusuario sin inicio de sesión:** cada pesaje y vacunación guarda el nombre de **operador** elegido en el navegador (se almacena en `localStorage`). Por defecto: `Sin identificar`.
+- **Backend:** Flask 3 + plantillas Jinja + CSS propio.
+- **Datos:** Turso (LibSQL) en producción; SQLite local en desarrollo y pruebas.
+
+## Ejecutar en local
+
+Requisitos: Python 3.10 o superior (probado con 3.12+).
+
+```bash
+cd ganaderia
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Abre <http://127.0.0.1:5000>. La base local se crea sola en `instance/ganaderia.db`.
+
+Variables opcionales en local:
+
+| Variable | Uso |
+| --- | --- |
+| `PORT` | Puerto del servidor local (por defecto `5000`). |
+| `HOST` | Interfaz de escucha local (por defecto `127.0.0.1`; usa `0.0.0.0` para probar desde otro dispositivo de tu red). |
+| `FLASK_DEBUG` | `1` activa el modo depuración con recarga automática (solo desarrollo local). |
+| `DATABASE_PATH` | Ruta alternativa del archivo SQLite local. |
+| `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` | Si ambas están definidas, la app usa Turso también en local. |
+
+## Despliegue gratuito: Vercel + Turso
+
+> Vercel Hobby es gratuito solo para uso personal y no comercial. Turso Free no pide tarjeta.
+
+### 1. Crear la base de datos en Turso
+
+```bash
+# Instala la CLI de Turso: https://docs.turso.tech/cli
+turso auth signup          # o: turso auth login
+turso db create ganaderia
+turso db show ganaderia --url
+turso db tokens create ganaderia
+```
+
+Guarda la URL (`libsql://…`) y el token. Las tablas se crean automáticamente en el primer arranque; no hay que ejecutar migraciones a mano.
+
+### 2. Configurar Vercel
+
+1. Sube este proyecto a un repositorio de GitHub (`ganaderia/` como raíz del repo, con `app.py`, `requirements.txt` y `public/`).
+2. En Vercel: **Add New → Project** e importa el repositorio. Framework: **Other** (detección automática de Flask, sin build).
+3. En **Settings → Environment Variables** añade, para Production (y Preview si quieres):
+   - `TURSO_DATABASE_URL` = `libsql://…`
+   - `TURSO_AUTH_TOKEN` = token de Turso
+4. Deploy. La app queda en `https://tu-proyecto.vercel.app`.
+
+Notas:
+
+- En Vercel las dos variables de Turso son **obligatorias**. Si falta alguna, la app responde `503` con una página que explica qué configurar; nunca intenta usar SQLite local en Vercel (el sistema de archivos es efímero).
+- Los archivos estáticos se sirven desde `public/` (Vercel los publica en su CDN y Flask los usa también en local).
+- `GET /salud` devuelve `{"status": "ok", "database": "…"}` si la base responde, o `503` si hay un problema de configuración o conexión.
+- Para redespliegues: `vercel --prod` o push a la rama conectada.
+
+## Uso
+
+- **Panel (`/`)**: animales activos, totales de pesajes y vacunaciones, alertas de vacunas (vencidas, vencen hoy o en ≤ 30 días) y actividad reciente.
+- **Animales (`/animales`)**: filtros por estado (Activos, Vendidos, Fallecidos, Todos) y búsqueda por arete, nombre, raza o lote.
+- **Ficha del animal (`/animales/<id>`)**: datos, edad, curva de peso, ganancia total y diaria, historial de pesajes (con diferencia respecto al anterior), vacunaciones con próxima dosis, y formularios para añadir pesajes y vacunas.
+- **Reglas**: un pesaje por animal y día (editable); arete único en mayúsculas entre animales activos; una vacunación solo genera recordatorio si es la más reciente de ese producto (sin distinguir mayúsculas) y tiene próxima fecha.
+- **Eliminar**: los animales se borran de forma lógica (desaparecen del listado y su arete se puede reutilizar); sus registros siguen en el respaldo JSON. Pesajes y vacunaciones se eliminan definitivamente.
+- **Datos (`/datos`)**: descarga de `animales.csv`, `pesajes.csv`, `vacunaciones.csv` (UTF-8 con BOM, separador `;`, decimales con coma) y `respaldo.json` (copia completa).
+- **Operador**: botón «Operador» en la barra superior para cambiar el nombre guardado en ese navegador. Los formularios de pesaje y vacunación lo rellenan automáticamente.
+
+### Endpoints útiles
+
+| Ruta | Descripción |
+| --- | --- |
+| `GET /salud` | Comprobación de estado (JSON). |
+| `GET /exportar/animales.csv` | Animales activos y último peso. |
+| `GET /exportar/pesajes.csv` | Todos los pesajes. |
+| `GET /exportar/vacunaciones.csv` | Todas las vacunaciones. |
+| `GET /exportar/respaldo.json` | Respaldo completo (incluye animales archivados). |
+
+## Copias de seguridad
+
+- Descarga el **respaldo JSON** desde `/datos` al terminar jornadas importantes y guárdalo fuera del servidor.
+- Turso guarda copias y permite volcados con su CLI (`turso db shell ganaderia`); consulta la documentación de Turso para retención y recuperación.
+- La aplicación no incluye importación de respaldos: el JSON sirve para conservar la información y migrarla con herramientas propias o la CLI de Turso.
+
+## Seguridad y limitaciones
+
+- **No hay inicio de sesión:** cualquiera que tenga el enlace puede ver, crear, editar y eliminar registros. Compártelo solo con tu equipo de confianza. El nombre de operador es una etiqueta de trazabilidad, no una credencial.
+- Las respuestas llevan `Cache-Control: no-store`, cabeceras `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y una política CSP que solo permite recursos propios (sin scripts en línea).
+- No hay límite de intentos ni papelera de recuperación: las eliminaciones de pesajes/vacunas son definitivas.
+- Validaciones en servidor y cliente; los formularios usan `POST` y redirección con avisos por query string (`?ok=`/`?error=`) sin cookies de sesión.
+
+## Pruebas
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Las pruebas usan SQLite temporal y no necesitan Turso. El camino remoto de Turso (`turso_serverless`) no está cubierto por pruebas automáticas en este entorno.
+
+## Estructura
+
+```
+ganaderia/
+├── app.py              # Punto de entrada: exporta `app` (Vercel) y ejecuta en local
+├── web.py              # Fábrica de Flask, rutas, validación de peticiones, exportaciones
+├── db.py               # Adaptador SQLite/Turso, esquema y consultas
+├── domain.py           # Reglas de negocio, métricas, recordatorios y filtros Jinja
+├── templates/          # Vistas Jinja
+├── public/             # CSS, JS, Chart.js y favicon (servidos como estáticos)
+├── tests/              # Pruebas con pytest
+├── requirements.txt
+├── requirements-dev.txt
+└── .env.example
+```

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<section class="error-page">
+  <div class="card error-card">
+    <span class="error-card__code">{{ code }}</span>
+    <span class="empty__icon empty__icon--amber" aria-hidden="true">{{ icon('alert', 30) }}</span>
+    <h1>{{ title }}</h1>
+    <p class="error-card__message">{{ message }}</p>
+    {% if hint %}<p class="error-card__hint">{{ hint }}</p>{% endif %}
+    <div class="error-card__actions">
+      <a class="btn btn--primary" href="{{ url_for('dashboard') }}">{{ icon('arrow-left', 18) }} Volver al panel</a>
+      <a class="btn btn--ghost" href="{{ url_for('animals_list') }}">Ver animales</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

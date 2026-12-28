@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Editar pesaje · {{ animal.ear_tag }}{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('animal_detail', animal_id=animal.id) }}#pesos">{{ icon('arrow-left', 16) }} {{ animal.ear_tag }}{% if animal.name %} · {{ animal.name }}{% endif %}</a>
+  <span aria-hidden="true">/</span>
+  <span>Editar pesaje</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Control de crecimiento</p>
+    <h1>Editar pesaje</h1>
+    <p class="lede">Corrige la fecha, el peso o la nota del registro de <strong>{{ animal.ear_tag }}</strong>.</p>
+  </div>
+</section>
+
+<div class="form-layout">
+  <form class="card form-card form-card--wide" method="post" action="{{ url_for('weight_edit', weight_id=weight.id) }}">
+    {% if errors %}
+    <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados antes de guardar.</div>
+    {% endif %}
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="edit-peso-date">Fecha <span class="req" aria-hidden="true">*</span></label>
+        <input id="edit-peso-date" name="date" type="date" value="{{ form.date }}" max="{{ today_iso }}" required
+               class="{% if errors.date %}is-invalid{% endif %}"
+               {% if errors.date %}aria-invalid="true" aria-describedby="edit-peso-date-error"{% endif %}>
+        {% if errors.date %}
+        <p class="field-error" id="edit-peso-date-error">{{ errors.date }}</p>
+        {% else %}
+        <p class="field-help">Debe ser distinta a la de otros pesajes de este animal.</p>
+        {% endif %}
+      </div>
+
+      <div class="field">
+        <label for="edit-peso-kg">Peso (kg) <span class="req" aria-hidden="true">*</span></label>
+        <input id="edit-peso-kg" name="kg" type="number" inputmode="decimal" step="0.01" min="0.1" max="3000"
+               value="{{ form.kg }}" required class="{% if errors.kg %}is-invalid{% endif %}"
+               {% if errors.kg %}aria-invalid="true" aria-describedby="edit-peso-kg-error"{% endif %}>
+        {% if errors.kg %}<p class="field-error" id="edit-peso-kg-error">{{ errors.kg }}</p>{% endif %}
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="edit-peso-operator">Operador</label>
+      <input id="edit-peso-operator" name="operator" type="text" value="{{ form.operator }}" maxlength="100" autocomplete="name">
+    </div>
+
+    <div class="field">
+      <label for="edit-peso-notes">Notas <span class="field-optional">opcional</span></label>
+      <textarea id="edit-peso-notes" name="notes" rows="4" maxlength="500">{{ form.notes }}</textarea>
+    </div>
+
+    <div class="form-actions">
+      <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} Guardar cambios</button>
+      <a class="btn btn--ghost" href="{{ url_for('animal_detail', animal_id=animal.id) }}#pesos">Cancelar</a>
+    </div>
+  </form>
+
+  <aside class="form-aside">
+    <div class="card tip-card tip-card--soft">
+      <span class="tip-card__icon" aria-hidden="true">{{ icon('info', 22) }}</span>
+      <h2>Cómo se recalculan los datos</h2>
+      <p>La diferencia y la ganancia diaria se calculan automáticamente respecto al pesaje anterior. Si cambias la fecha o el peso, la curva y los promedios se actualizan al guardar.</p>
+    </div>
+  </aside>
+</div>
+{% endblock %}

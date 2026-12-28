@@ -1,0 +1,1155 @@
+"""Aplicación Flask del cuaderno de ganado bovino."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from datetime import date
+
+from flask import (
+    Flask,
+    Response,
+    abort,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+
+import db
+import domain
+
+NOTICES_OK = {
+    "animal_creado": "Animal registrado correctamente.",
+    "animal_actualizado": "Ficha del animal actualizada.",
+    "animal_eliminado": "Animal eliminado del listado. Sus registros se conservan en el respaldo JSON.",
+    "peso_creado": "Pesaje registrado.",
+    "peso_actualizado": "Pesaje actualizado.",
+    "peso_eliminado": "Pesaje eliminado.",
+    "vacunacion_creada": "Vacunación registrada.",
+    "vacunacion_actualizada": "Vacunación actualizada.",
+    "vacunacion_eliminada": "Vacunación eliminada.",
+}
+
+NOTICES_ERROR = {
+    "peso_duplicado": "Ya existe un pesaje para ese animal en esa fecha. Edita el registro existente.",
+    "datos_invalidos": "No se pudo completar la operación.",
+}
+
+INTEGRITY_ERRORS = db.DB_INTEGRITY_ERRORS
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _today_iso() -> str:
+    return date.today().isoformat()
+
+
+def _default_weight_form() -> dict:
+    return {"date": _today_iso(), "kg": "", "operator": "", "notes": ""}
+
+
+def _default_vaccination_form() -> dict:
+    return {
+        "date": _today_iso(),
+        "product": "",
+        "dose": "",
+        "vaccine_lot": "",
+        "operator": "",
+        "next_due_date": "",
+        "notes": "",
+    }
+
+
+def _request_db():
+    if "db" not in g:
+        g.db = db.connect()
+    return g.db
+
+
+def _animal_or_404(conn, animal_id: int) -> dict:
+    animal = db.fetch_one(
+        conn,
+        "SELECT * FROM animals WHERE id = ? AND is_deleted = 0",
+        (animal_id,),
+    )
+    if animal is None:
+        abort(404)
+    return animal
+
+
+def _weight_or_404(conn, weight_id: int) -> dict:
+    weight = db.fetch_one(
+        conn,
+        """
+        SELECT w.*, a.ear_tag, a.name AS animal_name, a.is_deleted AS animal_deleted
+        FROM weights w
+        JOIN animals a ON a.id = w.animal_id
+        WHERE w.id = ?
+        """,
+        (weight_id,),
+    )
+    if weight is None or weight["animal_deleted"]:
+        abort(404)
+    return weight
+
+
+def _vaccination_or_404(conn, vaccination_id: int) -> dict:
+    vaccination = db.fetch_one(
+        conn,
+        """
+        SELECT v.*, a.ear_tag, a.name AS animal_name, a.is_deleted AS animal_deleted
+        FROM vaccinations v
+        JOIN animals a ON a.id = v.animal_id
+        WHERE v.id = ?
+        """,
+        (vaccination_id,),
+    )
+    if vaccination is None or vaccination["animal_deleted"]:
+        abort(404)
+    return vaccination
+
+
+def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
+    weights_raw = db.fetch_all(
+        conn,
+        "SELECT * FROM weights WHERE animal_id = ? ORDER BY date DESC, id DESC",
+        (animal["id"],),
+    )
+    metrics = domain.calculate_weight_metrics(weights_raw, today=date.today())
+    vaccination_rows = db.fetch_all(
+        conn,
+        "SELECT * FROM vaccinations WHERE animal_id = ? ORDER BY date DESC, id DESC",
+        (animal["id"],),
+    )
+    vaccinations, alerts = domain.calculate_reminders(
+        vaccination_rows, today=date.today()
+    )
+    chart_data = {
+        "labels": [domain.format_date_short(w["date"]) for w in metrics["rows_asc"]],
+        "full_labels": [domain.format_date_medium(w["date"]) for w in metrics["rows_asc"]],
+        "values": [w["kg"] for w in metrics["rows_asc"]],
+    }
+
+    context = {
+        "active": "animals",
+        "animal": animal,
+        "weights": metrics["rows_desc"],
+        "metrics": metrics,
+        "vaccinations": vaccinations,
+        "alerts": alerts,
+        "chart_data": chart_data,
+        "weight_form": _default_weight_form(),
+        "weight_errors": {},
+        "vaccination_form": _default_vaccination_form(),
+        "vaccination_errors": {},
+    }
+    context.update(overrides)
+    return context
+
+
+def _like_pattern(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _csv_response(filename: str, headers: list[str], rows: list[list]) -> Response:
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer, delimiter=";")
+    writer.writerow(headers)
+    writer.writerows(rows)
+    payload = "\ufeff" + buffer.getvalue()
+    response = Response(payload, content_type="text/csv; charset=utf-8")
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+def _download_json(filename: str, payload: dict) -> Response:
+    body = json.dumps(payload, ensure_ascii=False, indent=2)
+    response = Response(body, content_type="application/json; charset=utf-8")
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+# ---------------------------------------------------------------------------
+# Aplicación
+# ---------------------------------------------------------------------------
+
+
+def create_app(test_config: dict | None = None) -> Flask:
+    app = Flask(__name__, static_folder="public", static_url_path="")
+    app.json.ensure_ascii = False
+    app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024
+    app.jinja_env.trim_blocks = True
+    app.jinja_env.lstrip_blocks = True
+    if test_config:
+        app.config.update(test_config)
+
+    try:
+        db.init_db()
+    except db.ConfigError:
+        # Se muestra una página explicando qué variables faltan.
+        pass
+
+    app.jinja_env.filters.update(
+        fecha=domain.format_date,
+        fecha_corta=domain.format_date_short,
+        fecha_media=domain.format_date_medium,
+        fecha_larga=domain.format_date_long,
+        num=domain.format_number,
+        signo=domain.format_signed,
+        edad=domain.age_short,
+        edad_larga=domain.age_long,
+    )
+
+    @app.teardown_appcontext
+    def close_db(exception=None):
+        conn = g.pop("db", None)
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    @app.context_processor
+    def inject_globals():
+        notices = []
+        ok_code = request.args.get("ok", "")
+        error_code = request.args.get("error", "")
+        if ok_code in NOTICES_OK:
+            notices.append({"kind": "success", "message": NOTICES_OK[ok_code]})
+        if error_code in NOTICES_ERROR:
+            notices.append({"kind": "error", "message": NOTICES_ERROR[error_code]})
+        return {
+            "notices": notices,
+            "today_iso": _today_iso(),
+            "today_long": domain.format_date_long(date.today()),
+            "backend_label": db.backend_name(),
+        }
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'self'; form-action 'self'; "
+            "frame-ancestors 'self'; img-src 'self' data:; style-src 'self'; "
+            "script-src 'self'; font-src 'self'; connect-src 'self'",
+        )
+        if request.endpoint != "static":
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    # ------------------------------------------------------------------
+    # Errores
+    # ------------------------------------------------------------------
+
+    @app.errorhandler(db.ConfigError)
+    def handle_config_error(error):
+        return (
+            render_template(
+                "error.html",
+                active=None,
+                code=503,
+                title="Falta configurar la base de datos",
+                message=str(error),
+                hint=(
+                    "En Vercel agrega TURSO_DATABASE_URL y TURSO_AUTH_TOKEN en "
+                    "Settings → Environment Variables y vuelve a desplegar. "
+                    "En local no necesitas configurar nada: se usa SQLite."
+                ),
+            ),
+            503,
+        )
+
+    @app.errorhandler(404)
+    def handle_not_found(error):
+        return (
+            render_template(
+                "error.html",
+                active=None,
+                code=404,
+                title="No encontramos esa página",
+                message="El enlace no existe o el animal fue eliminado del listado.",
+                hint="Vuelve al panel o consulta el listado de animales activos.",
+            ),
+            404,
+        )
+
+    @app.errorhandler(500)
+    def handle_server_error(error):
+        return (
+            render_template(
+                "error.html",
+                active=None,
+                code=500,
+                title="Algo salió mal",
+                message="No pudimos completar la operación. Intenta de nuevo en unos segundos.",
+                hint="Si el problema continúa, revisa los registros del despliegue.",
+            ),
+            500,
+        )
+
+    # ------------------------------------------------------------------
+    # Panel
+    # ------------------------------------------------------------------
+
+    @app.get("/")
+    def dashboard():
+        conn = _request_db()
+        today = date.today()
+
+        active_count = db.fetch_one(
+            conn,
+            "SELECT COUNT(*) AS n FROM animals WHERE is_deleted = 0 AND status = 'Activo'",
+        )["n"]
+        total_animals = db.fetch_one(
+            conn, "SELECT COUNT(*) AS n FROM animals WHERE is_deleted = 0"
+        )["n"]
+        weights_count = db.fetch_one(
+            conn,
+            """
+            SELECT COUNT(*) AS n
+            FROM weights w JOIN animals a ON a.id = w.animal_id
+            WHERE a.is_deleted = 0
+            """,
+        )["n"]
+        vaccinations_count = db.fetch_one(
+            conn,
+            """
+            SELECT COUNT(*) AS n
+            FROM vaccinations v JOIN animals a ON a.id = v.animal_id
+            WHERE a.is_deleted = 0
+            """,
+        )["n"]
+
+        alert_rows = db.fetch_all(
+            conn,
+            """
+            SELECT v.id, v.animal_id, v.date, v.product, v.next_due_date,
+                   a.ear_tag, a.name AS animal_name
+            FROM vaccinations v
+            JOIN animals a ON a.id = v.animal_id
+            WHERE a.is_deleted = 0 AND a.status = 'Activo'
+            ORDER BY v.date DESC, v.id DESC
+            """,
+        )
+        _, alerts = domain.calculate_reminders(alert_rows, today=today)
+        counts = domain.reminder_counts(alerts)
+
+        recent_weights = db.fetch_all(
+            conn,
+            """
+            SELECT w.id, w.date, w.kg, w.operator, w.created_at,
+                   a.id AS animal_id, a.ear_tag, a.name AS animal_name
+            FROM weights w
+            JOIN animals a ON a.id = w.animal_id
+            WHERE a.is_deleted = 0
+            ORDER BY w.date DESC, w.id DESC
+            LIMIT 6
+            """,
+        )
+        recent_vaccinations = db.fetch_all(
+            conn,
+            """
+            SELECT v.id, v.date, v.product, v.dose, v.operator, v.created_at,
+                   a.id AS animal_id, a.ear_tag, a.name AS animal_name
+            FROM vaccinations v
+            JOIN animals a ON a.id = v.animal_id
+            WHERE a.is_deleted = 0
+            ORDER BY v.date DESC, v.id DESC
+            LIMIT 6
+            """,
+        )
+
+        activity = []
+        for row in recent_weights:
+            activity.append(
+                {
+                    "type": "peso",
+                    "date": row["date"],
+                    "created_at": row["created_at"] or "",
+                    "sort_id": row["id"],
+                    "animal_id": row["animal_id"],
+                    "ear_tag": row["ear_tag"],
+                    "animal_name": row["animal_name"],
+                    "title": "Pesaje registrado",
+                    "detail": f"{domain.format_number(row['kg'], 1)} kg",
+                    "operator": row["operator"],
+                }
+            )
+        for row in recent_vaccinations:
+            detail = row["product"]
+            if row["dose"]:
+                detail = f"{detail} · {row['dose']}"
+            activity.append(
+                {
+                    "type": "vacunacion",
+                    "date": row["date"],
+                    "created_at": row["created_at"] or "",
+                    "sort_id": row["id"],
+                    "animal_id": row["animal_id"],
+                    "ear_tag": row["ear_tag"],
+                    "animal_name": row["animal_name"],
+                    "title": "Vacunación aplicada",
+                    "detail": detail,
+                    "operator": row["operator"],
+                }
+            )
+        activity.sort(
+            key=lambda item: (item["date"], item["created_at"], item["sort_id"]),
+            reverse=True,
+        )
+        activity = activity[:8]
+
+        return render_template(
+            "dashboard.html",
+            active="dashboard",
+            stats={
+                "active": active_count,
+                "total_animals": total_animals,
+                "weights": weights_count,
+                "vaccinations": vaccinations_count,
+            },
+            alerts=alerts,
+            alert_counts=counts,
+            activity=activity,
+        )
+
+    # ------------------------------------------------------------------
+    # Animales
+    # ------------------------------------------------------------------
+
+    @app.get("/animales")
+    def animals_list():
+        conn = _request_db()
+        q = domain.clean_line(request.args.get("q", ""), 100)
+        estado = request.args.get("estado", "Activo")
+        if estado not in domain.FILTROS_ESTADO:
+            estado = "Activo"
+
+        status_counts = {name: 0 for name in domain.ESTADOS}
+        for row in db.fetch_all(
+            conn,
+            """
+            SELECT status, COUNT(*) AS n
+            FROM animals
+            WHERE is_deleted = 0
+            GROUP BY status
+            """,
+        ):
+            if row["status"] in status_counts:
+                status_counts[row["status"]] = row["n"]
+        total_all = sum(status_counts.values())
+
+        where = ["a.is_deleted = 0"]
+        params: list = []
+        if estado != "Todos":
+            where.append("a.status = ?")
+            params.append(estado)
+        if q:
+            pattern = _like_pattern(q)
+            where.append(
+                "(a.ear_tag LIKE ? ESCAPE '\\' OR a.name LIKE ? ESCAPE '\\' "
+                "OR a.breed LIKE ? ESCAPE '\\' OR a.lot LIKE ? ESCAPE '\\')"
+            )
+            params.extend([pattern, pattern, pattern, pattern])
+
+        animals = db.fetch_all(
+            conn,
+            f"""
+            SELECT a.*,
+                   (SELECT w.kg FROM weights w
+                    WHERE w.animal_id = a.id
+                    ORDER BY w.date DESC, w.id DESC LIMIT 1) AS latest_weight,
+                   (SELECT w.date FROM weights w
+                    WHERE w.animal_id = a.id
+                    ORDER BY w.date DESC, w.id DESC LIMIT 1) AS latest_weight_date
+            FROM animals a
+            WHERE {' AND '.join(where)}
+            ORDER BY CASE WHEN a.status = 'Activo' THEN 0 ELSE 1 END,
+                     a.ear_tag COLLATE NOCASE ASC
+            LIMIT 1000
+            """,
+            params,
+        )
+
+        alert_rows = db.fetch_all(
+            conn,
+            """
+            SELECT v.id, v.animal_id, v.date, v.product, v.next_due_date,
+                   a.ear_tag, a.name AS animal_name
+            FROM vaccinations v
+            JOIN animals a ON a.id = v.animal_id
+            WHERE a.is_deleted = 0 AND a.status = 'Activo'
+            ORDER BY v.date DESC, v.id DESC
+            """,
+        )
+        _, alerts = domain.calculate_reminders(alert_rows, today=date.today())
+        next_by_animal: dict[int, dict] = {}
+        for alert in alerts:
+            next_by_animal.setdefault(alert["animal_id"], alert)
+
+        return render_template(
+            "animals.html",
+            active="animals",
+            animals=animals,
+            estado=estado,
+            q=q,
+            status_counts=status_counts,
+            total_all=total_all,
+            next_by_animal=next_by_animal,
+        )
+
+    @app.route("/animales/nuevo", methods=["GET", "POST"])
+    def animal_new():
+        conn = _request_db()
+        if request.method == "GET":
+            form = {
+                "ear_tag": "",
+                "name": "",
+                "sex": "",
+                "breed": "",
+                "birth_date": "",
+                "lot": "",
+                "status": "Activo",
+                "notes": "",
+            }
+            return render_template(
+                "animal_form.html", active="animals", mode="new", form=form, errors={}
+            )
+
+        data, errors = domain.validate_animal_form(request.form)
+        if not errors:
+            duplicate = db.fetch_one(
+                conn,
+                "SELECT id FROM animals WHERE is_deleted = 0 AND ear_tag = ?",
+                (data["ear_tag"],),
+            )
+            if duplicate:
+                errors["ear_tag"] = "Ya existe un animal activo con ese arete."
+        if errors:
+            return (
+                render_template(
+                    "animal_form.html", active="animals", mode="new", form=data, errors=errors
+                ),
+                422,
+            )
+
+        timestamp = domain.now_iso()
+        try:
+            new_id = db.execute_write(
+                conn,
+                """
+                INSERT INTO animals
+                    (ear_tag, name, sex, breed, birth_date, lot, status, notes,
+                     is_deleted, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                (
+                    data["ear_tag"],
+                    data["name"],
+                    data["sex"],
+                    data["breed"],
+                    data["birth_date"] or None,
+                    data["lot"],
+                    data["status"],
+                    data["notes"],
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        except INTEGRITY_ERRORS:
+            conn.rollback()
+            errors["ear_tag"] = "Ya existe un animal activo con ese arete."
+            return (
+                render_template(
+                    "animal_form.html", active="animals", mode="new", form=data, errors=errors
+                ),
+                422,
+            )
+
+        if not new_id:
+            found = db.fetch_one(
+                conn,
+                "SELECT id FROM animals WHERE is_deleted = 0 AND ear_tag = ?",
+                (data["ear_tag"],),
+            )
+            new_id = found["id"] if found else None
+        if not new_id:
+            return redirect(url_for("animals_list"))
+        return redirect(url_for("animal_detail", animal_id=new_id, ok="animal_creado"))
+
+    @app.route("/animales/<int:animal_id>/editar", methods=["GET", "POST"])
+    def animal_edit(animal_id: int):
+        conn = _request_db()
+        animal = _animal_or_404(conn, animal_id)
+
+        if request.method == "GET":
+            form = {
+                "ear_tag": animal["ear_tag"],
+                "name": animal["name"],
+                "sex": animal["sex"],
+                "breed": animal["breed"],
+                "birth_date": animal["birth_date"] or "",
+                "lot": animal["lot"],
+                "status": animal["status"],
+                "notes": animal["notes"],
+            }
+            return render_template(
+                "animal_form.html",
+                active="animals",
+                mode="edit",
+                form=form,
+                errors={},
+                animal=animal,
+            )
+
+        data, errors = domain.validate_animal_form(request.form)
+        if not errors:
+            duplicate = db.fetch_one(
+                conn,
+                """
+                SELECT id FROM animals
+                WHERE is_deleted = 0 AND ear_tag = ? AND id <> ?
+                """,
+                (data["ear_tag"], animal_id),
+            )
+            if duplicate:
+                errors["ear_tag"] = "Ya existe otro animal activo con ese arete."
+        if errors:
+            return (
+                render_template(
+                    "animal_form.html",
+                    active="animals",
+                    mode="edit",
+                    form=data,
+                    errors=errors,
+                    animal=animal,
+                ),
+                422,
+            )
+
+        try:
+            db.execute_write(
+                conn,
+                """
+                UPDATE animals
+                SET ear_tag = ?, name = ?, sex = ?, breed = ?, birth_date = ?,
+                    lot = ?, status = ?, notes = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    data["ear_tag"],
+                    data["name"],
+                    data["sex"],
+                    data["breed"],
+                    data["birth_date"] or None,
+                    data["lot"],
+                    data["status"],
+                    data["notes"],
+                    domain.now_iso(),
+                    animal_id,
+                ),
+            )
+        except INTEGRITY_ERRORS:
+            conn.rollback()
+            errors["ear_tag"] = "Ya existe otro animal activo con ese arete."
+            return (
+                render_template(
+                    "animal_form.html",
+                    active="animals",
+                    mode="edit",
+                    form=data,
+                    errors=errors,
+                    animal=animal,
+                ),
+                422,
+            )
+
+        return redirect(url_for("animal_detail", animal_id=animal_id, ok="animal_actualizado"))
+
+    @app.post("/animales/<int:animal_id>/eliminar")
+    def animal_delete(animal_id: int):
+        conn = _request_db()
+        _animal_or_404(conn, animal_id)
+        db.execute_write(
+            conn,
+            "UPDATE animals SET is_deleted = 1, updated_at = ? WHERE id = ?",
+            (domain.now_iso(), animal_id),
+        )
+        return redirect(url_for("animals_list", estado="Todos", ok="animal_eliminado"))
+
+    @app.get("/animales/<int:animal_id>")
+    def animal_detail(animal_id: int):
+        conn = _request_db()
+        animal = _animal_or_404(conn, animal_id)
+        context = _animal_detail_context(conn, animal)
+        return render_template("animal_detail.html", **context)
+
+    # ------------------------------------------------------------------
+    # Pesajes
+    # ------------------------------------------------------------------
+
+    @app.post("/animales/<int:animal_id>/pesos")
+    def weight_create(animal_id: int):
+        conn = _request_db()
+        animal = _animal_or_404(conn, animal_id)
+        data, errors = domain.validate_weight_form(request.form)
+        if not errors:
+            timestamp = domain.now_iso()
+            try:
+                db.execute_write(
+                    conn,
+                    """
+                    INSERT INTO weights
+                        (animal_id, date, kg, operator, notes, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        animal_id,
+                        data["date"],
+                        data["kg"],
+                        data["operator"],
+                        data["notes"],
+                        timestamp,
+                        timestamp,
+                    ),
+                )
+            except INTEGRITY_ERRORS:
+                conn.rollback()
+                errors["date"] = (
+                    "Ya existe un pesaje para ese día. Edita el registro existente."
+                )
+        if errors:
+            context = _animal_detail_context(
+                conn, animal, weight_form=data, weight_errors=errors
+            )
+            return render_template("animal_detail.html", **context), 422
+        return redirect(
+            url_for("animal_detail", animal_id=animal_id, ok="peso_creado") + "#pesos"
+        )
+
+    @app.route("/pesos/<int:weight_id>/editar", methods=["GET", "POST"])
+    def weight_edit(weight_id: int):
+        conn = _request_db()
+        weight = _weight_or_404(conn, weight_id)
+        animal_ref = {
+            "id": weight["animal_id"],
+            "ear_tag": weight["ear_tag"],
+            "name": weight["animal_name"],
+        }
+
+        if request.method == "GET":
+            form = {
+                "date": weight["date"],
+                "kg": weight["kg"],
+                "operator": weight["operator"],
+                "notes": weight["notes"],
+            }
+            return render_template(
+                "weight_form.html",
+                active="animals",
+                weight=weight,
+                animal=animal_ref,
+                form=form,
+                errors={},
+            )
+
+        data, errors = domain.validate_weight_form(request.form)
+        if not errors:
+            duplicate = db.fetch_one(
+                conn,
+                "SELECT id FROM weights WHERE animal_id = ? AND date = ? AND id <> ?",
+                (weight["animal_id"], data["date"], weight_id),
+            )
+            if duplicate:
+                errors["date"] = "Ya existe otro pesaje para ese animal en esa fecha."
+        if errors:
+            weight_view = {**weight, **data, "id": weight_id}
+            return (
+                render_template(
+                    "weight_form.html",
+                    active="animals",
+                    weight=weight_view,
+                    animal=animal_ref,
+                    form=data,
+                    errors=errors,
+                ),
+                422,
+            )
+
+        try:
+            db.execute_write(
+                conn,
+                "UPDATE weights SET date = ?, kg = ?, operator = ?, notes = ?, updated_at = ? WHERE id = ?",
+                (
+                    data["date"],
+                    data["kg"],
+                    data["operator"],
+                    data["notes"],
+                    domain.now_iso(),
+                    weight_id,
+                ),
+            )
+        except INTEGRITY_ERRORS:
+            conn.rollback()
+            errors["date"] = "Ya existe otro pesaje para ese animal en esa fecha."
+            weight_view = {**weight, **data, "id": weight_id}
+            return (
+                render_template(
+                    "weight_form.html",
+                    active="animals",
+                    weight=weight_view,
+                    animal=animal_ref,
+                    form=data,
+                    errors=errors,
+                ),
+                422,
+            )
+
+        return redirect(
+            url_for("animal_detail", animal_id=weight["animal_id"], ok="peso_actualizado")
+            + "#pesos"
+        )
+
+    @app.post("/pesos/<int:weight_id>/eliminar")
+    def weight_delete(weight_id: int):
+        conn = _request_db()
+        weight = _weight_or_404(conn, weight_id)
+        db.execute_write(conn, "DELETE FROM weights WHERE id = ?", (weight_id,))
+        return redirect(
+            url_for("animal_detail", animal_id=weight["animal_id"], ok="peso_eliminado")
+            + "#pesos"
+        )
+
+    # ------------------------------------------------------------------
+    # Vacunaciones
+    # ------------------------------------------------------------------
+
+    @app.post("/animales/<int:animal_id>/vacunaciones")
+    def vaccination_create(animal_id: int):
+        conn = _request_db()
+        animal = _animal_or_404(conn, animal_id)
+        data, errors = domain.validate_vaccination_form(request.form)
+        if not errors:
+            timestamp = domain.now_iso()
+            db.execute_write(
+                conn,
+                """
+                INSERT INTO vaccinations
+                    (animal_id, date, product, dose, vaccine_lot, operator,
+                     next_due_date, notes, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    animal_id,
+                    data["date"],
+                    data["product"],
+                    data["dose"],
+                    data["vaccine_lot"],
+                    data["operator"],
+                    data["next_due_date"],
+                    data["notes"],
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        if errors:
+            context = _animal_detail_context(
+                conn, animal, vaccination_form=data, vaccination_errors=errors
+            )
+            return render_template("animal_detail.html", **context), 422
+        return redirect(
+            url_for("animal_detail", animal_id=animal_id, ok="vacunacion_creada")
+            + "#sanidad"
+        )
+
+    @app.route("/vacunaciones/<int:vaccination_id>/editar", methods=["GET", "POST"])
+    def vaccination_edit(vaccination_id: int):
+        conn = _request_db()
+        vaccination = _vaccination_or_404(conn, vaccination_id)
+        animal_ref = {
+            "id": vaccination["animal_id"],
+            "ear_tag": vaccination["ear_tag"],
+            "name": vaccination["animal_name"],
+        }
+
+        if request.method == "GET":
+            form = {
+                "date": vaccination["date"],
+                "product": vaccination["product"],
+                "dose": vaccination["dose"],
+                "vaccine_lot": vaccination["vaccine_lot"],
+                "operator": vaccination["operator"],
+                "next_due_date": vaccination["next_due_date"] or "",
+                "notes": vaccination["notes"],
+            }
+            return render_template(
+                "vaccination_form.html",
+                active="animals",
+                vaccination=vaccination,
+                animal=animal_ref,
+                form=form,
+                errors={},
+            )
+
+        data, errors = domain.validate_vaccination_form(request.form)
+        if errors:
+            vaccination_view = {**vaccination, **data, "id": vaccination_id}
+            return (
+                render_template(
+                    "vaccination_form.html",
+                    active="animals",
+                    vaccination=vaccination_view,
+                    animal=animal_ref,
+                    form=data,
+                    errors=errors,
+                ),
+                422,
+            )
+
+        db.execute_write(
+            conn,
+            """
+            UPDATE vaccinations
+            SET date = ?, product = ?, dose = ?, vaccine_lot = ?, operator = ?,
+                next_due_date = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                data["date"],
+                data["product"],
+                data["dose"],
+                data["vaccine_lot"],
+                data["operator"],
+                data["next_due_date"],
+                data["notes"],
+                domain.now_iso(),
+                vaccination_id,
+            ),
+        )
+        return redirect(
+            url_for(
+                "animal_detail", animal_id=vaccination["animal_id"], ok="vacunacion_actualizada"
+            )
+            + "#sanidad"
+        )
+
+    @app.post("/vacunaciones/<int:vaccination_id>/eliminar")
+    def vaccination_delete(vaccination_id: int):
+        conn = _request_db()
+        vaccination = _vaccination_or_404(conn, vaccination_id)
+        db.execute_write(
+            conn, "DELETE FROM vaccinations WHERE id = ?", (vaccination_id,)
+        )
+        return redirect(
+            url_for(
+                "animal_detail", animal_id=vaccination["animal_id"], ok="vacunacion_eliminada"
+            )
+            + "#sanidad"
+        )
+
+    # ------------------------------------------------------------------
+    # Datos, exportaciones y salud
+    # ------------------------------------------------------------------
+
+    @app.get("/datos")
+    def datos():
+        conn = _request_db()
+        counts = {
+            "animals": db.fetch_one(
+                conn, "SELECT COUNT(*) AS n FROM animals WHERE is_deleted = 0"
+            )["n"],
+            "weights": db.fetch_one(
+                conn,
+                """
+                SELECT COUNT(*) AS n FROM weights w
+                JOIN animals a ON a.id = w.animal_id WHERE a.is_deleted = 0
+                """,
+            )["n"],
+            "vaccinations": db.fetch_one(
+                conn,
+                """
+                SELECT COUNT(*) AS n FROM vaccinations v
+                JOIN animals a ON a.id = v.animal_id WHERE a.is_deleted = 0
+                """,
+            )["n"],
+            "archived": db.fetch_one(
+                conn, "SELECT COUNT(*) AS n FROM animals WHERE is_deleted = 1"
+            )["n"],
+        }
+        return render_template("datos.html", active="datos", counts=counts)
+
+    @app.get("/exportar/animales.csv")
+    def export_animals_csv():
+        conn = _request_db()
+        rows = db.fetch_all(
+            conn,
+            """
+            SELECT a.*,
+                   (SELECT w.kg FROM weights w WHERE w.animal_id = a.id
+                    ORDER BY w.date DESC, w.id DESC LIMIT 1) AS latest_weight,
+                   (SELECT w.date FROM weights w WHERE w.animal_id = a.id
+                    ORDER BY w.date DESC, w.id DESC LIMIT 1) AS latest_weight_date
+            FROM animals a
+            WHERE a.is_deleted = 0
+            ORDER BY a.ear_tag COLLATE NOCASE ASC
+            """,
+        )
+        export_rows = [
+            [
+                row["id"],
+                row["ear_tag"],
+                row["name"],
+                row["sex"],
+                row["breed"],
+                domain.format_date(row["birth_date"]) if row["birth_date"] else "",
+                row["lot"],
+                row["status"],
+                domain.format_number(row["latest_weight"], 2)
+                if row["latest_weight"] is not None
+                else "",
+                domain.format_date(row["latest_weight_date"])
+                if row["latest_weight_date"]
+                else "",
+                row["notes"],
+            ]
+            for row in rows
+        ]
+        filename = f"animales-{_today_iso()}.csv"
+        return _csv_response(
+            filename,
+            [
+                "ID",
+                "Arete",
+                "Nombre",
+                "Sexo",
+                "Raza",
+                "Fecha de nacimiento",
+                "Lote",
+                "Estado",
+                "Último peso (kg)",
+                "Fecha último peso",
+                "Notas",
+            ],
+            export_rows,
+        )
+
+    @app.get("/exportar/pesajes.csv")
+    def export_weights_csv():
+        conn = _request_db()
+        rows = db.fetch_all(
+            conn,
+            """
+            SELECT w.*, a.ear_tag, a.name AS animal_name
+            FROM weights w
+            JOIN animals a ON a.id = w.animal_id
+            WHERE a.is_deleted = 0
+            ORDER BY a.ear_tag COLLATE NOCASE ASC, w.date ASC, w.id ASC
+            """,
+        )
+        export_rows = [
+            [
+                row["ear_tag"],
+                row["animal_name"],
+                domain.format_date(row["date"]),
+                domain.format_number(row["kg"], 2),
+                row["operator"],
+                row["notes"],
+            ]
+            for row in rows
+        ]
+        filename = f"pesajes-{_today_iso()}.csv"
+        return _csv_response(
+            filename,
+            ["Arete", "Nombre", "Fecha", "Peso (kg)", "Operador", "Notas"],
+            export_rows,
+        )
+
+    @app.get("/exportar/vacunaciones.csv")
+    def export_vaccinations_csv():
+        conn = _request_db()
+        rows = db.fetch_all(
+            conn,
+            """
+            SELECT v.*, a.ear_tag, a.name AS animal_name
+            FROM vaccinations v
+            JOIN animals a ON a.id = v.animal_id
+            WHERE a.is_deleted = 0
+            ORDER BY a.ear_tag COLLATE NOCASE ASC, v.date ASC, v.id ASC
+            """,
+        )
+        export_rows = [
+            [
+                row["ear_tag"],
+                row["animal_name"],
+                domain.format_date(row["date"]),
+                row["product"],
+                row["dose"],
+                row["vaccine_lot"],
+                row["operator"],
+                domain.format_date(row["next_due_date"]) if row["next_due_date"] else "",
+                row["notes"],
+            ]
+            for row in rows
+        ]
+        filename = f"vacunaciones-{_today_iso()}.csv"
+        return _csv_response(
+            filename,
+            [
+                "Arete",
+                "Nombre",
+                "Fecha",
+                "Producto",
+                "Dosis",
+                "Lote de vacuna",
+                "Operador",
+                "Próxima dosis",
+                "Notas",
+            ],
+            export_rows,
+        )
+
+    @app.get("/exportar/respaldo.json")
+    def export_backup_json():
+        conn = _request_db()
+        payload = {
+            "generado_en": domain.now_iso(),
+            "version": 1,
+            "animales": db.fetch_all(conn, "SELECT * FROM animals ORDER BY id"),
+            "pesajes": db.fetch_all(conn, "SELECT * FROM weights ORDER BY id"),
+            "vacunaciones": db.fetch_all(
+                conn, "SELECT * FROM vaccinations ORDER BY id"
+            ),
+        }
+        return _download_json(f"respaldo-ganaderia-{_today_iso()}.json", payload)
+
+    @app.get("/salud")
+    def health():
+        try:
+            conn = db.connect()
+            try:
+                conn.execute("SELECT 1").fetchall()
+            finally:
+                conn.close()
+            return jsonify(status="ok", database=db.backend_name()), 200
+        except Exception:
+            return jsonify(status="error", database=db.backend_name()), 503
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return redirect(url_for("static", filename="favicon.svg"))
+
+    return app

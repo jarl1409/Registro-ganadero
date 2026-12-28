@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Datos y respaldo{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Exportación y copias</p>
+    <h1>Datos y respaldo</h1>
+    <p class="lede">Descarga tu información en cualquier momento. Los archivos CSV se abren directamente en Excel.</p>
+  </div>
+</section>
+
+<div class="data-grid">
+  <section class="card data-card data-card--featured">
+    <div class="data-card__head">
+      <span class="data-card__icon" aria-hidden="true">{{ icon('database', 24) }}</span>
+      <div>
+        <p class="eyebrow">Copia completa</p>
+        <h2>Respaldo JSON</h2>
+      </div>
+    </div>
+    <p class="data-card__text">Incluye todos los animales (también los eliminados del listado), sus pesajes y sus vacunaciones, con fechas y marcas de tiempo originales. Es la copia más fiel para guardar o migrar.</p>
+    <div class="data-card__summary">
+      <span><strong>{{ counts.animals }}</strong> animales</span>
+      <span><strong>{{ counts.weights }}</strong> pesajes</span>
+      <span><strong>{{ counts.vaccinations }}</strong> vacunaciones</span>
+      {% if counts.archived %}<span><strong>{{ counts.archived }}</strong> archivados</span>{% endif %}
+    </div>
+    <a class="btn btn--primary" href="{{ url_for('export_backup_json') }}">{{ icon('download', 18) }} Descargar respaldo JSON</a>
+  </section>
+
+  <section class="card data-card">
+    <div class="data-card__head">
+      <span class="data-card__icon data-card__icon--lagoon" aria-hidden="true">{{ icon('list', 24) }}</span>
+      <div>
+        <p class="eyebrow">Para Excel</p>
+        <h2>Exportar CSV</h2>
+      </div>
+    </div>
+    <p class="data-card__text">Tres archivos separados por punto y coma, con codificación UTF-8 y decimales con coma para que Excel en español los reconozca.</p>
+    <ul class="export-list">
+      <li>
+        <div>
+          <strong>Animales</strong>
+          <span>Datos generales y último peso.</span>
+        </div>
+        <a class="btn btn--small btn--ghost" href="{{ url_for('export_animals_csv') }}">{{ icon('download', 16) }} CSV</a>
+      </li>
+      <li>
+        <div>
+          <strong>Pesajes</strong>
+          <span>Fecha, kg, operador y notas.</span>
+        </div>
+        <a class="btn btn--small btn--ghost" href="{{ url_for('export_weights_csv') }}">{{ icon('download', 16) }} CSV</a>
+      </li>
+      <li>
+        <div>
+          <strong>Vacunaciones</strong>
+          <span>Fecha, producto, lote, próxima dosis y operador.</span>
+        </div>
+        <a class="btn btn--small btn--ghost" href="{{ url_for('export_vaccinations_csv') }}">{{ icon('download', 16) }} CSV</a>
+      </li>
+    </ul>
+  </section>
+
+  <section class="card data-card">
+    <div class="data-card__head">
+      <span class="data-card__icon data-card__icon--amber" aria-hidden="true">{{ icon('shield', 24) }}</span>
+      <div>
+        <p class="eyebrow">Tranquilidad</p>
+        <h2>Buenas prácticas</h2>
+      </div>
+    </div>
+    <ul class="tips-list">
+      <li>Descarga el respaldo JSON al terminar una jornada de pesaje o vacunación importante.</li>
+      <li>Guarda una copia fuera del teléfono o computadora donde trabajas habitualmente.</li>
+      <li>Esta aplicación no tiene inicio de sesión: cualquier persona con el enlace puede consultar y editar. Compártelo solo con tu equipo de confianza.</li>
+      <li>Los animales eliminados se ocultan del listado, pero sus registros siguen en el respaldo JSON.</li>
+    </ul>
+  </section>
+
+  <section class="card data-card data-card--status">
+    <div class="data-card__head">
+      <span class="data-card__icon data-card__icon--lagoon" aria-hidden="true">{{ icon('database', 24) }}</span>
+      <div>
+        <p class="eyebrow">Infraestructura</p>
+        <h2>Almacenamiento</h2>
+      </div>
+    </div>
+    <dl class="status-list">
+      <div>
+        <dt>Motor de base de datos</dt>
+        <dd><span class="status-dot" aria-hidden="true"></span>{{ backend_label }}</dd>
+      </div>
+      <div>
+        <dt>Registros activos</dt>
+        <dd>{{ counts.animals }} animales · {{ counts.weights }} pesajes · {{ counts.vaccinations }} vacunaciones</dd>
+      </div>
+      <div>
+        <dt>Estado del servicio</dt>
+        <dd><a class="text-link" href="{{ url_for('health') }}" target="_blank" rel="noopener">Comprobar /salud</a></dd>
+      </div>
+    </dl>
+  </section>
+</div>
+{% endblock %}

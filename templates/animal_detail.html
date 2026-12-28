@@ -1,0 +1,418 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ animal.ear_tag }}{% if animal.name %} · {{ animal.name }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('animals_list', estado='Todos') }}">{{ icon('arrow-left', 16) }} Animales</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ animal.ear_tag }}</span>
+</div>
+
+<section class="profile-head">
+  <div class="profile-head__top">
+    <div class="profile-title">
+      <span class="tag tag--xl">{{ animal.ear_tag }}</span>
+      <div>
+        <h1>{{ animal.name or 'Sin nombre' }}</h1>
+        <div class="profile-meta">
+          <span class="status status--light status--{{ animal.status|lower }}">{{ animal.status }}</span>
+          <span>{{ animal.sex }}</span>
+          {% if animal.breed %}<span>{{ animal.breed }}</span>{% endif %}
+          {% if animal.lot %}<span>Lote {{ animal.lot }}</span>{% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="profile-actions">
+      <a class="btn btn--light" href="{{ url_for('animal_edit', animal_id=animal.id) }}">{{ icon('pencil', 17) }} Editar ficha</a>
+      <form method="post" action="{{ url_for('animal_delete', animal_id=animal.id) }}" data-confirm="¿Eliminar a {{ animal.ear_tag }} del listado? Sus pesajes y vacunas se conservarán en el respaldo JSON.">
+        <button class="btn btn--danger-light" type="submit">{{ icon('trash', 17) }} Eliminar</button>
+      </form>
+    </div>
+  </div>
+
+  <dl class="profile-facts">
+    <div>
+      <dt>Nacimiento</dt>
+      <dd>{{ animal.birth_date|fecha_larga if animal.birth_date else 'Sin registrar' }}</dd>
+    </div>
+    <div>
+      <dt>Edad</dt>
+      <dd>{{ animal.birth_date|edad_larga if animal.birth_date else 'Sin fecha de nacimiento' }}</dd>
+    </div>
+    <div>
+      <dt>En el cuaderno desde</dt>
+      <dd>{{ animal.created_at[:10]|fecha_larga }}</dd>
+    </div>
+    {% if animal.notes %}
+    <div class="profile-facts__notes">
+      <dt>Notas</dt>
+      <dd>{{ animal.notes }}</dd>
+    </div>
+    {% endif %}
+  </dl>
+
+  {% if alerts %}
+  <div class="profile-alert" role="status">
+    <span class="profile-alert__icon" aria-hidden="true">{{ icon('alert', 18) }}</span>
+    <div>
+      {% for alert in alerts[:2] %}
+      <p><strong>{{ alert.product }}:</strong> {{ alert.reminder_label|lower }} ({{ alert.next_due_date|fecha }})</p>
+      {% endfor %}
+      {% if alerts|length > 2 %}<p class="profile-alert__more">y {{ alerts|length - 2 }} recordatorio{{ 's' if alerts|length - 2 != 1 }} más.</p>{% endif %}
+    </div>
+    <a href="#sanidad">Ver sanidad</a>
+  </div>
+  {% endif %}
+</section>
+
+<section class="stats-grid stats-grid--profile" aria-label="Indicadores del animal">
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Último peso</span>
+      <span class="stat-card__icon stat-card__icon--aqua">{{ icon('weight', 20) }}</span>
+    </div>
+    {% if metrics.last %}
+    <p class="stat-card__value">{{ metrics.last.kg|num(1) }}<small class="stat-card__unit">kg</small></p>
+    <p class="stat-card__foot">Pesado el {{ metrics.last.date|fecha_larga }}</p>
+    {% else %}
+    <p class="stat-card__value">—</p>
+    <p class="stat-card__foot">Sin pesajes registrados</p>
+    {% endif %}
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Ganancia total</span>
+      <span class="stat-card__icon stat-card__icon--lagoon">{{ icon('trend', 20) }}</span>
+    </div>
+    {% if metrics.total_gain is not none %}
+    <p class="stat-card__value {% if metrics.total_gain > 0 %}text-up{% elif metrics.total_gain < 0 %}text-down{% endif %}">
+      {{ metrics.total_gain|signo(1) }}<small class="stat-card__unit">kg</small>
+    </p>
+    <p class="stat-card__foot">Desde el primer pesaje ({{ metrics.first.date|fecha }})</p>
+    {% else %}
+    <p class="stat-card__value">—</p>
+    <p class="stat-card__foot">Necesitas al menos dos pesajes</p>
+    {% endif %}
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Ganancia diaria</span>
+      <span class="stat-card__icon stat-card__icon--amber">{{ icon('clock', 20) }}</span>
+    </div>
+    {% if metrics.avg_daily_gain is not none %}
+    <p class="stat-card__value {% if metrics.avg_daily_gain > 0 %}text-up{% elif metrics.avg_daily_gain < 0 %}text-down{% endif %}">
+      {{ metrics.avg_daily_gain|signo(2) }}<small class="stat-card__unit">kg/día</small>
+    </p>
+    <p class="stat-card__foot">Promedio en {{ metrics.span_days }} día{{ 's' if metrics.span_days != 1 }} de control</p>
+    {% else %}
+    <p class="stat-card__value">—</p>
+    <p class="stat-card__foot">Se calcula entre dos pesajes</p>
+    {% endif %}
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Edad</span>
+      <span class="stat-card__icon stat-card__icon--lagoon">{{ icon('calendar', 20) }}</span>
+    </div>
+    {% if animal.birth_date %}
+    <p class="stat-card__value stat-card__value--text">{{ animal.birth_date|edad }}</p>
+    <p class="stat-card__foot">Nacimiento: {{ animal.birth_date|fecha }}</p>
+    {% else %}
+    <p class="stat-card__value">—</p>
+    <p class="stat-card__foot">Agrega la fecha de nacimiento</p>
+    {% endif %}
+  </article>
+</section>
+
+<section class="section" id="pesos" aria-labelledby="titulo-pesos">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Control de crecimiento</p>
+      <h2 id="titulo-pesos">Peso</h2>
+    </div>
+    <span class="section-note">{{ metrics.count }} pesaje{{ 's' if metrics.count != 1 }} registrado{{ 's' if metrics.count != 1 }}</span>
+  </div>
+
+  <div class="two-col">
+    <div class="stack">
+      <div class="card chart-card">
+        <div class="card-head">
+          <div>
+            <h3>Curva de peso</h3>
+            <p class="card-sub">Evolución de los pesajes en kilogramos.</p>
+          </div>
+          {% if metrics.count > 1 %}
+          <span class="chip chip--neutral">{{ metrics.span_days }} días de control</span>
+          {% endif %}
+        </div>
+        {% if metrics.count > 0 %}
+        <div class="chart-wrap">
+          <canvas id="weightChart" data-chart='{{ chart_data|tojson }}' role="img"
+                  aria-label="Curva de peso de {{ animal.ear_tag }}: {{ metrics.count }} pesajes, desde {{ metrics.first.kg|num(1) }} kg hasta {{ metrics.last.kg|num(1) }} kg.">
+            {{ animal.ear_tag }}: {{ metrics.count }} pesajes.
+          </canvas>
+        </div>
+        {% else %}
+        <div class="empty empty--compact">
+          <span class="empty__icon" aria-hidden="true">{{ icon('trend', 26) }}</span>
+          <h3>Sin curva todavía</h3>
+          <p>Registra el primer pesaje para empezar a ver la evolución.</p>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="card card--flush">
+        <div class="card-head card-head--pad">
+          <div>
+            <h3>Pesajes registrados</h3>
+            <p class="card-sub">Diferencias calculadas respecto al pesaje anterior.</p>
+          </div>
+        </div>
+        {% if weights %}
+        <div class="table-wrap">
+          <table class="table records-table">
+            <thead>
+              <tr>
+                <th scope="col">Fecha</th>
+                <th scope="col">Peso</th>
+                <th scope="col">Diferencia</th>
+                <th scope="col">Ganancia diaria</th>
+                <th scope="col">Operador</th>
+                <th scope="col">Notas</th>
+                <th scope="col"><span class="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for w in weights %}
+              <tr>
+                <td><strong>{{ w.date|fecha }}</strong></td>
+                <td><strong>{{ w.kg|num(1) }}</strong> <span class="cell-unit">kg</span></td>
+                <td>
+                  {% if w.diff is not none %}
+                  <span class="delta{% if w.diff > 0 %} delta--up{% elif w.diff < 0 %} delta--down{% endif %}">{{ w.diff|signo(1) }} kg</span>
+                  <span class="cell-sub">en {{ w.days_since_prev }} día{{ 's' if w.days_since_prev != 1 }}</span>
+                  {% else %}
+                  <span class="muted">Primer pesaje</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if w.adg is not none %}
+                  <span class="delta{% if w.adg > 0 %} delta--up{% elif w.adg < 0 %} delta--down{% endif %}">{{ w.adg|signo(2) }}</span> <span class="cell-unit">kg/día</span>
+                  {% else %}
+                  <span class="muted">—</span>
+                  {% endif %}
+                </td>
+                <td>{{ w.operator }}</td>
+                <td class="cell-notes">{% if w.notes %}<span class="note-clamp" title="{{ w.notes }}">{{ w.notes }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+                <td class="cell-actions">
+                  <a class="icon-btn" href="{{ url_for('weight_edit', weight_id=w.id) }}" aria-label="Editar pesaje del {{ w.date|fecha }}" title="Editar pesaje">{{ icon('pencil', 16) }}</a>
+                  <form method="post" action="{{ url_for('weight_delete', weight_id=w.id) }}" data-confirm="¿Eliminar el pesaje del {{ w.date|fecha }} ({{ w.kg|num(1) }} kg)?">
+                    <button class="icon-btn icon-btn--danger" type="submit" aria-label="Eliminar pesaje del {{ w.date|fecha }}" title="Eliminar pesaje">{{ icon('trash', 16) }}</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty empty--compact">
+          <span class="empty__icon" aria-hidden="true">{{ icon('weight', 26) }}</span>
+          <h3>Aún no hay pesajes</h3>
+          <p>Usa el formulario de la derecha para registrar el primero.</p>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <aside class="card form-card side-form" aria-labelledby="titulo-nuevo-pesaje">
+      <div class="card-head">
+        <div>
+          <p class="eyebrow">Nuevo registro</p>
+          <h3 id="titulo-nuevo-pesaje">Registrar pesaje</h3>
+        </div>
+      </div>
+      {% if weight_errors %}
+      <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los datos del pesaje.</div>
+      {% endif %}
+      <form class="form" method="post" action="{{ url_for('weight_create', animal_id=animal.id) }}" id="form-peso">
+        <div class="form-grid">
+          <div class="field">
+            <label for="peso-date">Fecha <span class="req" aria-hidden="true">*</span></label>
+            <input id="peso-date" name="date" type="date" value="{{ weight_form.date }}" max="{{ today_iso }}" required
+                   class="{% if weight_errors.date %}is-invalid{% endif %}"
+                   {% if weight_errors.date %}aria-invalid="true" aria-describedby="peso-date-error"{% endif %}>
+            {% if weight_errors.date %}<p class="field-error" id="peso-date-error">{{ weight_errors.date }}</p>{% endif %}
+          </div>
+          <div class="field">
+            <label for="peso-kg">Peso (kg) <span class="req" aria-hidden="true">*</span></label>
+            <input id="peso-kg" name="kg" type="number" inputmode="decimal" step="0.01" min="0.1" max="3000"
+                   value="{{ weight_form.kg }}" placeholder="Ej.: 452.5" required
+                   class="{% if weight_errors.kg %}is-invalid{% endif %}"
+                   {% if weight_errors.kg %}aria-invalid="true" aria-describedby="peso-kg-error"{% endif %}>
+            {% if weight_errors.kg %}<p class="field-error" id="peso-kg-error">{{ weight_errors.kg }}</p>{% endif %}
+          </div>
+        </div>
+        <div class="field">
+          <label for="peso-operator">Operador</label>
+          <input id="peso-operator" name="operator" type="text" value="{{ weight_form.operator }}" maxlength="100"
+                 autocomplete="name" placeholder="Tu nombre" data-operator-autofill>
+          <p class="field-help">Se completa con el operador guardado en este navegador.</p>
+        </div>
+        <div class="field">
+          <label for="peso-notes">Notas <span class="field-optional">opcional</span></label>
+          <textarea id="peso-notes" name="notes" rows="2" maxlength="500" placeholder="Ej.: Pesado en báscula del corral.">{{ weight_form.notes }}</textarea>
+        </div>
+        <button class="btn btn--primary btn--full" type="submit">{{ icon('plus', 18) }} Guardar pesaje</button>
+        <p class="form-hint">Solo se permite un pesaje por animal y día; si te equivocas, puedes editarlo después.</p>
+      </form>
+    </aside>
+  </div>
+</section>
+
+<section class="section" id="sanidad" aria-labelledby="titulo-sanidad">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Historial sanitario</p>
+      <h2 id="titulo-sanidad">Vacunaciones</h2>
+    </div>
+    <span class="section-note">{{ vaccinations|length }} dosis registrada{{ 's' if vaccinations|length != 1 }}</span>
+  </div>
+
+  <div class="two-col">
+    <div class="card card--flush">
+      <div class="card-head card-head--pad">
+        <div>
+          <h3>Vacunas aplicadas</h3>
+          <p class="card-sub">Los recordatorios se calculan sobre la dosis más reciente de cada producto.</p>
+        </div>
+      </div>
+      {% if vaccinations %}
+      <div class="table-wrap">
+        <table class="table records-table vaccines-table">
+          <thead>
+            <tr>
+              <th scope="col">Fecha</th>
+              <th scope="col">Producto</th>
+              <th scope="col">Dosis / lote</th>
+              <th scope="col">Próxima dosis</th>
+              <th scope="col">Operador</th>
+              <th scope="col"><span class="sr-only">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for v in vaccinations %}
+            <tr>
+              <td><strong>{{ v.date|fecha }}</strong></td>
+              <td>
+                <strong>{{ v.product }}</strong>
+                {% if v.notes %}<span class="cell-sub note-clamp" title="{{ v.notes }}">{{ v.notes }}</span>{% endif %}
+              </td>
+              <td>
+                {{ v.dose or '—' }}
+                {% if v.vaccine_lot %}<span class="cell-sub">Lote {{ v.vaccine_lot }}</span>{% endif %}
+              </td>
+              <td>
+                {% if v.reminder_state %}
+                <span class="chip chip--{{ v.reminder_state }}">{{ v.reminder_label }}</span>
+                <span class="cell-sub">{{ v.next_due_date|fecha }}</span>
+                {% elif v.next_due_date %}
+                <span class="muted">{{ v.next_due_date|fecha }}</span>
+                {% else %}
+                <span class="muted">—</span>
+                {% endif %}
+              </td>
+              <td>{{ v.operator }}</td>
+              <td class="cell-actions">
+                <a class="icon-btn" href="{{ url_for('vaccination_edit', vaccination_id=v.id) }}" aria-label="Editar vacunación de {{ v.product }} del {{ v.date|fecha }}" title="Editar vacunación">{{ icon('pencil', 16) }}</a>
+                <form method="post" action="{{ url_for('vaccination_delete', vaccination_id=v.id) }}" data-confirm="¿Eliminar la vacunación de {{ v.product }} del {{ v.date|fecha }}?">
+                  <button class="icon-btn icon-btn--danger" type="submit" aria-label="Eliminar vacunación de {{ v.product }} del {{ v.date|fecha }}" title="Eliminar vacunación">{{ icon('trash', 16) }}</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty empty--compact">
+        <span class="empty__icon" aria-hidden="true">{{ icon('syringe', 26) }}</span>
+        <h3>Aún no hay vacunaciones</h3>
+        <p>Registra la primera dosis con su fecha y, si aplica, la próxima dosis prevista.</p>
+      </div>
+      {% endif %}
+    </div>
+
+    <aside class="card form-card side-form" aria-labelledby="titulo-nueva-vacunacion">
+      <div class="card-head">
+        <div>
+          <p class="eyebrow">Nuevo registro</p>
+          <h3 id="titulo-nueva-vacunacion">Registrar vacunación</h3>
+        </div>
+      </div>
+      {% if vaccination_errors %}
+      <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los datos de la vacunación.</div>
+      {% endif %}
+      <form class="form" method="post" action="{{ url_for('vaccination_create', animal_id=animal.id) }}" id="form-vacuna">
+        <div class="form-grid">
+          <div class="field">
+            <label for="vacuna-date">Fecha de aplicación <span class="req" aria-hidden="true">*</span></label>
+            <input id="vacuna-date" name="date" type="date" value="{{ vaccination_form.date }}" max="{{ today_iso }}" required
+                   class="{% if vaccination_errors.date %}is-invalid{% endif %}"
+                   {% if vaccination_errors.date %}aria-invalid="true" aria-describedby="vacuna-date-error"{% endif %}>
+            {% if vaccination_errors.date %}<p class="field-error" id="vacuna-date-error">{{ vaccination_errors.date }}</p>{% endif %}
+          </div>
+          <div class="field">
+            <label for="vacuna-next">Próxima dosis <span class="field-optional">opcional</span></label>
+            <input id="vacuna-next" name="next_due_date" type="date" value="{{ vaccination_form.next_due_date }}"
+                   class="{% if vaccination_errors.next_due_date %}is-invalid{% endif %}"
+                   {% if vaccination_errors.next_due_date %}aria-invalid="true" aria-describedby="vacuna-next-error"{% endif %}>
+            {% if vaccination_errors.next_due_date %}<p class="field-error" id="vacuna-next-error">{{ vaccination_errors.next_due_date }}</p>{% endif %}
+          </div>
+        </div>
+        <div class="field">
+          <label for="vacuna-product">Producto o vacuna <span class="req" aria-hidden="true">*</span></label>
+          <input id="vacuna-product" name="product" type="text" value="{{ vaccination_form.product }}" maxlength="120" required
+                 autocomplete="off" placeholder="Ej.: Fiebre aftosa" class="{% if vaccination_errors.product %}is-invalid{% endif %}"
+                 {% if vaccination_errors.product %}aria-invalid="true" aria-describedby="vacuna-product-error"{% endif %}>
+          {% if vaccination_errors.product %}<p class="field-error" id="vacuna-product-error">{{ vaccination_errors.product }}</p>{% endif %}
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="vacuna-dose">Dosis <span class="field-optional">opcional</span></label>
+            <input id="vacuna-dose" name="dose" type="text" value="{{ vaccination_form.dose }}" maxlength="80"
+                   autocomplete="off" placeholder="Ej.: 2 ml" class="{% if vaccination_errors.dose %}is-invalid{% endif %}">
+            {% if vaccination_errors.dose %}<p class="field-error">{{ vaccination_errors.dose }}</p>{% endif %}
+          </div>
+          <div class="field">
+            <label for="vacuna-lot">Lote de vacuna <span class="field-optional">opcional</span></label>
+            <input id="vacuna-lot" name="vaccine_lot" type="text" value="{{ vaccination_form.vaccine_lot }}" maxlength="80"
+                   autocomplete="off" placeholder="Ej.: L-2026-04" class="{% if vaccination_errors.vaccine_lot %}is-invalid{% endif %}">
+            {% if vaccination_errors.vaccine_lot %}<p class="field-error">{{ vaccination_errors.vaccine_lot }}</p>{% endif %}
+          </div>
+        </div>
+        <div class="field">
+          <label for="vacuna-operator">Operador</label>
+          <input id="vacuna-operator" name="operator" type="text" value="{{ vaccination_form.operator }}" maxlength="100"
+                 autocomplete="name" placeholder="Tu nombre" data-operator-autofill>
+        </div>
+        <div class="field">
+          <label for="vacuna-notes">Notas <span class="field-optional">opcional</span></label>
+          <textarea id="vacuna-notes" name="notes" rows="2" maxlength="1000" placeholder="Ej.: Refuerzo anual; revisar en el próximo manejo.">{{ vaccination_form.notes }}</textarea>
+        </div>
+        <button class="btn btn--primary btn--full" type="submit">{{ icon('plus', 18) }} Guardar vacunación</button>
+        <p class="form-hint">Si indicas la próxima dosis, el panel te avisará cuando falten 30 días o menos.</p>
+      </form>
+    </aside>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Panel{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">{{ today_long }}</p>
+    <h1>Resumen de la finca</h1>
+    <p class="lede">Pesos, vacunas y alertas de cada animal en un solo lugar.</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--primary" href="{{ url_for('animal_new') }}">{{ icon('plus', 18) }} Nuevo animal</a>
+  </div>
+</section>
+
+<section class="stats-grid" aria-label="Indicadores de la finca">
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Animales activos</span>
+      <span class="stat-card__icon stat-card__icon--aqua">{{ icon('cow', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ stats.active }}</p>
+    <p class="stat-card__foot">
+      {% if stats.total_animals == stats.active %}
+        {{ stats.total_animals }} registrados en total
+      {% else %}
+        de {{ stats.total_animals }} registrados
+      {% endif %}
+    </p>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Pesajes</span>
+      <span class="stat-card__icon stat-card__icon--lagoon">{{ icon('weight', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ stats.weights }}</p>
+    <p class="stat-card__foot">Controles de peso acumulados</p>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Vacunaciones</span>
+      <span class="stat-card__icon stat-card__icon--amber">{{ icon('syringe', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ stats.vaccinations }}</p>
+    <p class="stat-card__foot">Dosis aplicadas con fecha</p>
+  </article>
+
+  <article class="stat-card{% if alert_counts.total > 0 %} stat-card--alert{% endif %}">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Alertas</span>
+      <span class="stat-card__icon stat-card__icon--rust">{{ icon('alert', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ alert_counts.total }}</p>
+    <p class="stat-card__foot">
+      {% if alert_counts.total == 0 %}
+        Sin vacunas pendientes
+      {% else %}
+        {{ alert_counts.overdue + alert_counts.today }} vencidas · {{ alert_counts.soon }} próximas
+      {% endif %}
+    </p>
+  </article>
+</section>
+
+{% if stats.total_animals == 0 %}
+<section class="card onboarding">
+  <div class="onboarding__art" aria-hidden="true">{{ icon('cow', 48) }}</div>
+  <p class="eyebrow">Primer paso</p>
+  <h2>Empieza con tu primer animal</h2>
+  <p class="onboarding__text">Registra el arete y los datos básicos. Después podrás anotar pesajes y vacunaciones para seguir su historial individual.</p>
+  <div class="onboarding__steps">
+    <div class="onboarding-step">
+      <span class="onboarding-step__num">1</span>
+      <div><strong>Registra el animal</strong><span>Arete, sexo, raza y lote.</span></div>
+    </div>
+    <div class="onboarding-step">
+      <span class="onboarding-step__num">2</span>
+      <div><strong>Anota sus pesajes</strong><span>Curva de peso y ganancia diaria.</span></div>
+    </div>
+    <div class="onboarding-step">
+      <span class="onboarding-step__num">3</span>
+      <div><strong>Lleva sus vacunas</strong><span>Fechas, próximas dosis y alertas.</span></div>
+    </div>
+  </div>
+  <a class="btn btn--primary" href="{{ url_for('animal_new') }}">{{ icon('plus', 18) }} Registrar mi primer animal</a>
+</section>
+{% else %}
+<div class="dashboard-grid">
+  <section class="card panel-card" aria-labelledby="titulo-alertas">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">Sanidad</p>
+        <h2 id="titulo-alertas">Próximas dosis</h2>
+      </div>
+      {% if alerts %}
+      <span class="count-pill">{{ alerts|length }}</span>
+      {% endif %}
+    </div>
+
+    {% if alerts %}
+    <div class="alert-list">
+      {% for alert in alerts %}
+      <a class="alert-row alert-row--{{ alert.reminder_state }}" href="{{ url_for('animal_detail', animal_id=alert.animal_id) }}#sanidad">
+        <span class="alert-row__icon" aria-hidden="true">{{ icon('syringe', 18) }}</span>
+        <span class="alert-row__body">
+          <span class="alert-row__title">
+            <span class="tag tag--sm">{{ alert.ear_tag }}</span>
+            {{ alert.animal_name or 'Sin nombre' }}
+          </span>
+          <span class="alert-row__detail">{{ alert.product }} · dosis prevista {{ alert.next_due_date|fecha }}</span>
+        </span>
+        <span class="chip chip--{{ alert.reminder_state }}">{{ alert.reminder_label }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty empty--compact">
+      <span class="empty__icon empty__icon--aqua" aria-hidden="true">{{ icon('shield', 26) }}</span>
+      <h3>Todo al día</h3>
+      <p>No hay vacunas vencidas ni próximas en los siguientes 30 días.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card panel-card" aria-labelledby="titulo-actividad">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">Movimiento</p>
+        <h2 id="titulo-actividad">Actividad reciente</h2>
+      </div>
+    </div>
+
+    {% if activity %}
+    <ol class="activity-list">
+      {% for item in activity %}
+      <li class="activity-row">
+        <span class="activity-row__icon activity-row__icon--{{ item.type }}" aria-hidden="true">
+          {{ icon('weight' if item.type == 'peso' else 'syringe', 18) }}
+        </span>
+        <div class="activity-row__body">
+          <p class="activity-row__title">
+            {{ item.title }}
+            <a class="activity-row__animal" href="{{ url_for('animal_detail', animal_id=item.animal_id) }}">
+              <span class="tag tag--sm">{{ item.ear_tag }}</span>{% if item.animal_name %} {{ item.animal_name }}{% endif %}
+            </a>
+          </p>
+          <p class="activity-row__detail">
+            {{ item.detail }} · {{ item.date|fecha }}{% if item.operator %} · {{ item.operator }}{% endif %}
+          </p>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <div class="empty empty--compact">
+      <span class="empty__icon" aria-hidden="true">{{ icon('list', 26) }}</span>
+      <h3>Aún no hay actividad</h3>
+      <p>Los pesajes y vacunaciones que registres aparecerán aquí.</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}
