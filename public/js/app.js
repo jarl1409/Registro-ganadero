@@ -217,6 +217,120 @@
     refreshQuickOperatorDisplays();
   }
 
+  function setupDateTextInputs() {
+    var wraps = document.querySelectorAll("[data-date-input]");
+    for (var i = 0; i < wraps.length; i += 1) {
+      (function (wrap) {
+        var text = wrap.querySelector("[data-date-text]");
+        var native = wrap.querySelector("[data-date-native]");
+        if (!text) {
+          return;
+        }
+
+        function digits(value) {
+          return value.replace(/\D/g, "").slice(0, 8);
+        }
+
+        function formatDigits(value) {
+          var d = digits(value);
+          if (d.length <= 2) {
+            return d;
+          }
+          if (d.length <= 4) {
+            return d.slice(0, 2) + "/" + d.slice(2);
+          }
+          return d.slice(0, 2) + "/" + d.slice(2, 4) + "/" + d.slice(4);
+        }
+
+        function isoFromText() {
+          var match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text.value.trim());
+          if (!match) {
+            return "";
+          }
+          var day = Number(match[1]);
+          var month = Number(match[2]);
+          var year = Number(match[3]);
+          var parsed = new Date(year, month - 1, day);
+          if (
+            parsed.getFullYear() !== year ||
+            parsed.getMonth() !== month - 1 ||
+            parsed.getDate() !== day
+          ) {
+            return "";
+          }
+          return (
+            String(year).padStart(4, "0") +
+            "-" +
+            String(month).padStart(2, "0") +
+            "-" +
+            String(day).padStart(2, "0")
+          );
+        }
+
+        function syncNative() {
+          if (!native) {
+            return;
+          }
+          var iso = isoFromText();
+          if (iso) {
+            native.value = iso;
+          }
+        }
+
+        text.addEventListener("input", function () {
+          var formatted = formatDigits(text.value);
+          if (formatted !== text.value) {
+            text.value = formatted;
+          }
+          syncNative();
+        });
+
+        text.addEventListener("blur", function () {
+          var iso = isoFromText();
+          if (iso) {
+            var parts = iso.split("-");
+            text.value = parts[2] + "/" + parts[1] + "/" + parts[0];
+            if (native) {
+              native.value = iso;
+            }
+          }
+        });
+
+        if (native) {
+          native.addEventListener("change", function () {
+            if (!native.value) {
+              return;
+            }
+            var parts = native.value.split("-");
+            if (parts.length === 3) {
+              text.value = parts[2] + "/" + parts[1] + "/" + parts[0];
+              text.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+          });
+        }
+
+        syncNative();
+      })(wraps[i]);
+    }
+  }
+
+  function setupSanitation() {
+    var items = document.querySelectorAll("[data-sanitation-item]");
+    for (var i = 0; i < items.length; i += 1) {
+      (function (item) {
+        var toggle = item.querySelector("[data-sanitation-toggle]");
+        if (!toggle) {
+          return;
+        }
+        function paint() {
+          item.classList.toggle("is-active", toggle.checked);
+        }
+        toggle.addEventListener("change", paint);
+        paint();
+      })(items[i]);
+    }
+  }
+
   function setupQuickSubmit() {
     var form = document.querySelector("[data-quick-form]");
     if (!form || !window.fetch || !window.FormData || !window.DOMParser) {
@@ -226,20 +340,25 @@
     var alertBox = document.querySelector("[data-quick-alert]");
     var alertText = alertBox ? alertBox.querySelector("[data-quick-alert-text]") : null;
     var dateWrap = form.querySelector("[data-quick-date]");
-    var fields = {
-      kg: {
-        input: form.querySelector("#peso-kg"),
-        error: form.querySelector('[data-quick-error="kg"]'),
-      },
-      date: {
-        input: form.querySelector("#peso-date"),
-        error: form.querySelector('[data-quick-error="date"]'),
-      },
-      photo: {
-        input: form.querySelector("#peso-photo"),
-        error: form.querySelector('[data-quick-error="photo"]'),
-      },
-    };
+    var fields = {};
+    var errorNodes = form.querySelectorAll("[data-quick-error]");
+    for (var e = 0; e < errorNodes.length; e += 1) {
+      var fieldName = errorNodes[e].getAttribute("data-quick-error");
+      if (!fieldName) {
+        continue;
+      }
+      var fieldInput = null;
+      if (fieldName === "kg") {
+        fieldInput = form.querySelector("#peso-kg");
+      } else if (fieldName === "date") {
+        fieldInput = form.querySelector("#peso-date");
+      } else if (fieldName === "photo") {
+        fieldInput = form.querySelector("#peso-photo");
+      } else if (fieldName === "san_vaccine_next_due") {
+        fieldInput = form.querySelector('[name="san_vaccine_next_due"]');
+      }
+      fields[fieldName] = { input: fieldInput, error: errorNodes[e] };
+    }
 
     function setAlert(message) {
       if (!alertBox) {
@@ -282,9 +401,10 @@
 
     function clearErrors() {
       setAlert("");
-      setFieldError("kg", "");
-      setFieldError("date", "");
-      setFieldError("photo", "");
+      var names = Object.keys(fields);
+      for (var i = 0; i < names.length; i += 1) {
+        setFieldError(names[i], "");
+      }
     }
 
     function finishSaving() {
@@ -297,7 +417,7 @@
 
     function showServerErrors(html) {
       var doc = new window.DOMParser().parseFromString(html, "text/html");
-      var names = ["kg", "date", "photo"];
+      var names = Object.keys(fields);
       var hasFieldError = false;
       for (var i = 0; i < names.length; i += 1) {
         var node = doc.querySelector('[data-quick-error="' + names[i] + '"]');
@@ -316,12 +436,29 @@
             : "No se pudo guardar el pesaje. Inténtalo de nuevo.")
       );
       finishSaving();
+      if (fields.san_vaccine_next_due) {
+        var sanError = fields.san_vaccine_next_due.error;
+        if (sanError && !sanError.hidden) {
+          var details = sanError.closest("details");
+          if (details) {
+            details.open = true;
+          }
+        }
+      }
       if (fields.kg.error && !fields.kg.error.hidden && fields.kg.input) {
         fields.kg.input.focus();
       } else if (fields.date.error && !fields.date.error.hidden) {
         var dateToggle = form.querySelector("[data-quick-date-toggle]");
         if (dateToggle) {
           dateToggle.focus();
+        }
+      } else {
+        for (var j = 0; j < names.length; j += 1) {
+          var field = fields[names[j]];
+          if (field.error && !field.error.hidden && field.input) {
+            field.input.focus();
+            break;
+          }
         }
       }
     }
@@ -809,8 +946,10 @@
 
   function init() {
     setupOperator();
+    setupDateTextInputs();
     setupQuickDate();
     setupQuickOperator();
+    setupSanitation();
     setupQuickSubmit();
     setupNotices();
     setupConfirmations();

@@ -44,6 +44,10 @@
       <dd>{{ animal.birth_date|edad_larga if animal.birth_date else 'Sin fecha de nacimiento' }}</dd>
     </div>
     <div>
+      <dt>Ingreso a la finca</dt>
+      <dd>{{ animal.entry_date|fecha_larga if animal.entry_date else 'Sin registrar' }}</dd>
+    </div>
+    <div>
       <dt>En el cuaderno desde</dt>
       <dd>{{ animal.created_at[:10]|fecha_larga }}</dd>
     </div>
@@ -216,6 +220,7 @@
                 <th scope="col">Ganancia diaria</th>
                 <th scope="col">Operador</th>
                 <th scope="col">Notas</th>
+                <th scope="col">Saneamiento</th>
                 <th scope="col"><span class="sr-only">Acciones</span></th>
               </tr>
             </thead>
@@ -251,6 +256,23 @@
                 </td>
                 <td>{{ w.operator }}</td>
                 <td class="cell-notes">{% if w.notes %}<span class="note-clamp" title="{{ w.notes }}">{{ w.notes }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+                <td class="cell-sanitation">
+                  {% if w.sanitation and (w.sanitation.vaccinated or w.sanitation.grub_removal or w.sanitation.fly_bath) %}
+                  <ul class="sanitation-tags">
+                    {% if w.sanitation.vaccinated %}
+                    <li>Vacunación{% if w.sanitation.vaccine_product %}: {{ w.sanitation.vaccine_product }}{% endif %}</li>
+                    {% endif %}
+                    {% if w.sanitation.grub_removal %}
+                    <li>Saca de nuches{% if w.sanitation.grub_product %}: {{ w.sanitation.grub_product }}{% endif %}</li>
+                    {% endif %}
+                    {% if w.sanitation.fly_bath %}
+                    <li>Baño moscas/tábanos{% if w.sanitation.fly_product %}: {{ w.sanitation.fly_product }}{% endif %}</li>
+                    {% endif %}
+                  </ul>
+                  {% else %}
+                  <span class="muted">—</span>
+                  {% endif %}
+                </td>
                 <td class="cell-actions">
                   <a class="icon-btn" href="{{ url_for('weight_edit', weight_id=w.id) }}" aria-label="Editar pesaje del {{ w.date|fecha }}" title="Editar pesaje">{{ icon('pencil', 16) }}</a>
                   <form method="post" action="{{ url_for('weight_delete', weight_id=w.id) }}" data-confirm="¿Eliminar el pesaje del {{ w.date|fecha }} ({{ w.kg|num(1) }} kg)?">
@@ -326,6 +348,10 @@
           {% if weight_errors.photo %}<p class="field-error" id="peso-photo-error">{{ weight_errors.photo }}</p>{% endif %}
           <p class="field-help">Se reduce en tu teléfono a máx. 1280 px y ~250 KB antes de subirla.</p>
         </div>
+        {% set sanitation = sanitation_form %}
+        {% set san_errors = weight_errors %}
+        {% set san_prefix = "peso-san" %}
+        {% include "_sanitation_fields.html" %}
         <button class="btn btn--primary btn--full" type="submit">{{ icon('plus', 18) }} Guardar pesaje</button>
         <p class="form-hint">Solo se permite un pesaje por animal y día; si te equivocas, puedes editarlo después.</p>
       </form>

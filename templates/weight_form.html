@@ -14,7 +14,7 @@
   <div>
     <p class="eyebrow">Control de crecimiento</p>
     <h1>Editar pesaje</h1>
-    <p class="lede">Corrige la fecha, el peso o la nota del registro de <strong>{{ animal.ear_tag }}</strong>.</p>
+    <p class="lede">Corrige la fecha, el peso, la nota o el plan de saneamiento del registro de <strong>{{ animal.ear_tag }}</strong>.</p>
   </div>
 </section>
 
@@ -78,6 +78,12 @@
       {% endif %}
       <p class="field-help">Si eliges una foto nueva, reemplaza a la anterior. Se reduce en tu teléfono a máx. 1280 px y ~250 KB antes de subirla.</p>
     </div>
+
+    {% set sanitation = sanitation_form %}
+    {% set san_errors = errors %}
+    {% set san_prefix = "edit-san" %}
+    {% include "_sanitation_fields.html" %}
+    <p class="form-hint">Si marcas vacunación aquí, se crea o actualiza su registro en Vacunaciones con la fecha de este pesaje. Si la quitas, se elimina ese registro vinculado.</p>
 
     <div class="form-actions">
       <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} Guardar cambios</button>

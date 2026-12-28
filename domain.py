@@ -47,6 +47,8 @@ MESES_CORTOS = (
 )
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ISO_FLEX_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+_DMY_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
 
 
 # ---------------------------------------------------------------------------
@@ -70,6 +72,45 @@ def parse_date(value: object) -> date | None:
         return date.fromisoformat(text)
     except ValueError:
         return None
+
+
+def parse_input_date(value: object) -> date | None:
+    """Fecha escrita por una persona: dd/mm/aaaa, d/m/aaaa o ISO."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    match = _DMY_DATE_RE.match(text)
+    if match:
+        day, month, year = (int(part) for part in match.groups())
+    else:
+        match = _ISO_FLEX_RE.match(text)
+        if not match:
+            return None
+        year, month, day = (int(part) for part in match.groups())
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def date_to_input(value: object) -> str:
+    """Convierte una fecha guardada a dd/mm/aaaa para un campo de texto."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    parsed = parse_input_date(value)
+    if parsed is None:
+        return value.strip()
+    return f"{parsed.day:02d}/{parsed.month:02d}/{parsed.year}"
+
+
+def date_to_iso_input(value: object) -> str:
+    """Valor ISO para el selector nativo de calendario, o cadena vacía."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    parsed = parse_input_date(value)
+    return parsed.isoformat() if parsed else ""
 
 
 def _as_date(value: object) -> date | None:
@@ -377,12 +418,14 @@ def validate_animal_form(form: dict) -> tuple[dict, dict]:
         "name": clean_line(form.get("name"), 100),
         "sex": clean_line(form.get("sex"), 20),
         "breed": clean_line(form.get("breed"), 100),
-        "birth_date": clean_line(form.get("birth_date"), 10),
+        "birth_date": clean_line(form.get("birth_date"), 20),
+        "entry_date": clean_line(form.get("entry_date"), 20),
         "lot": clean_line(form.get("lot"), 100),
         "status": clean_line(form.get("status"), 20) or "Activo",
         "notes": clean_block(form.get("notes"), 1000),
     }
     errors: dict[str, str] = {}
+    today = date.today()
 
     if not data["ear_tag"]:
         errors["ear_tag"] = "El arete es obligatorio."
@@ -391,12 +434,33 @@ def validate_animal_form(form: dict) -> tuple[dict, dict]:
     if data["status"] not in ESTADOS:
         errors["status"] = "Selecciona un estado válido."
 
+    born = None
     if data["birth_date"]:
-        born = parse_date(data["birth_date"])
+        born = parse_input_date(data["birth_date"])
         if born is None:
-            errors["birth_date"] = "Usa una fecha válida."
-        elif born > date.today():
+            errors["birth_date"] = "Usa una fecha válida (dd/mm/aaaa)."
+        elif born > today:
             errors["birth_date"] = "La fecha de nacimiento no puede ser futura."
+
+    entered = None
+    if data["entry_date"]:
+        entered = parse_input_date(data["entry_date"])
+        if entered is None:
+            errors["entry_date"] = "Usa una fecha válida (dd/mm/aaaa)."
+        elif entered > today:
+            errors["entry_date"] = "La fecha de ingreso no puede ser futura."
+
+    if (
+        born is not None
+        and entered is not None
+        and "entry_date" not in errors
+        and entered < born
+    ):
+        errors["entry_date"] = "La fecha de ingreso no puede ser anterior al nacimiento."
+
+    if not errors:
+        data["birth_date"] = born.isoformat() if born else ""
+        data["entry_date"] = entered.isoformat() if entered else ""
 
     return data, errors
 
@@ -441,6 +505,44 @@ def validate_weight_form(form: dict) -> tuple[dict, dict]:
     if not errors:
         data["kg"] = kilos
         data["operator"] = _operator(data["operator"])
+    return data, errors
+
+
+def _is_checked(value: object) -> bool:
+    text = _text(value).strip().lower()
+    return text in {"1", "on", "true", "si", "sí", "yes"}
+
+
+def validate_sanitation_form(
+    form: dict, weight_date: date | None = None
+) -> tuple[dict, dict]:
+    """Plan de saneamiento opcional asociado a un pesaje."""
+    data = {
+        "vaccinated": _is_checked(form.get("san_vaccination")),
+        "vaccine_product": clean_line(form.get("san_vaccine_product"), 120),
+        "vaccine_dose": clean_line(form.get("san_vaccine_dose"), 80),
+        "vaccine_lot": clean_line(form.get("san_vaccine_lot"), 80),
+        "vaccine_next_due_date": clean_line(form.get("san_vaccine_next_due"), 20),
+        "grub_removal": _is_checked(form.get("san_nuches")),
+        "grub_product": clean_line(form.get("san_nuches_product"), 120),
+        "fly_bath": _is_checked(form.get("san_fly_bath")),
+        "fly_product": clean_line(form.get("san_fly_product"), 120),
+    }
+    errors: dict[str, str] = {}
+
+    if not data["vaccinated"]:
+        data["vaccine_next_due_date"] = ""
+    elif data["vaccine_next_due_date"]:
+        due = parse_input_date(data["vaccine_next_due_date"])
+        if due is None:
+            errors["san_vaccine_next_due"] = "Usa una fecha válida (dd/mm/aaaa)."
+        elif weight_date is not None and due < weight_date:
+            errors["san_vaccine_next_due"] = (
+                "La próxima dosis no puede ser anterior al pesaje."
+            )
+        else:
+            data["vaccine_next_due_date"] = due.isoformat()
+
     return data, errors
 
 

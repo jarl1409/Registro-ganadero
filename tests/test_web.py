@@ -5,7 +5,7 @@ import io
 import json
 import re
 
-from conftest import animal_id_from, offset_iso, today_iso
+from conftest import animal_id_from, human_date, offset_iso, today_iso
 
 
 def body(response) -> str:
@@ -708,17 +708,32 @@ def test_datos_page_and_csv_headers(client, add_animal):
         "Peso (kg)",
         "Operador",
         "Notas",
+        "Vacunación",
+        "Producto vacuna",
+        "Próxima dosis",
+        "Saca de nuches",
+        "Producto nuches",
+        "Baño moscas/tábanos",
+        "Producto baño",
         "Foto (URL)",
     ]
     assert rows[1][3] == "300,00"
     assert rows[1][5] == "Nota; con punto y coma"
-    assert rows[1][6] == ""
+    assert rows[1][6:13] == ["No", "", "", "No", "", "No", ""]
+    assert rows[1][13] == ""
 
     backup = client.get("/exportar/respaldo.json")
     assert backup.status_code == 200
     assert backup.headers["Content-Disposition"].startswith('attachment; filename="respaldo-ganaderia-')
     payload = json.loads(backup.get_data(as_text=True))
-    assert set(payload) == {"generado_en", "version", "animales", "pesajes", "vacunaciones"}
+    assert set(payload) == {
+        "generado_en",
+        "version",
+        "animales",
+        "pesajes",
+        "vacunaciones",
+        "saneamiento",
+    }
     assert payload["pesajes"][0]["kg"] == 300.0
     assert payload["vacunaciones"][0]["next_due_date"] is None
 
@@ -920,3 +935,329 @@ def test_init_db_migrates_old_weights_table(tmp_path, monkeypatch):
     finally:
         conn.close()
     assert "photo_url" in columns
+    import db as db_module  # noqa: F401
+
+    conn = sqlite3.connect(db_path)
+    try:
+        tables = {
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+    finally:
+        conn.close()
+    assert "weight_sanitation" in tables
+
+
+def test_animal_entry_and_birth_dates_accept_dd_mm_yyyy(client, add_animal):
+    created = add_animal(
+        "A-010",
+        name="Canela",
+        birth_date="28/12/2024",
+        entry_date="5/1/2025",
+    )
+    assert created.status_code == 302
+    animal_id = animal_id_from(created)
+    html = body(client.get(f"/animales/{animal_id}"))
+    assert human_date("2024-12-28") in html
+    assert "5 de enero de 2025" in html
+    assert "Ingreso a la finca" in html
+
+    edit_page = body(client.get(f"/animales/{animal_id}/editar"))
+    assert 'value="28/12/2024"' in edit_page
+    assert 'value="05/01/2025"' in edit_page
+    assert 'data-date-input' in edit_page
+    assert 'placeholder="dd/mm/aaaa"' in edit_page
+
+    # Formato ISO sigue funcionando y el ingreso queda opcional.
+    created_iso = add_animal("A-011", birth_date="2024-06-01", entry_date="")
+    assert created_iso.status_code == 302
+    animal_iso = animal_id_from(created_iso)
+    edit_iso = body(client.get(f"/animales/{animal_iso}/editar"))
+    assert 'value="01/06/2024"' in edit_iso
+    assert 'name="entry_date"' in edit_iso
+
+    bad_birth = add_animal("A-012", birth_date="31/02/2024")
+    assert bad_birth.status_code == 422
+    assert "Usa una fecha válida (dd/mm/aaaa)." in body(bad_birth)
+
+    future_birth = add_animal("A-013", birth_date="01/01/2999")
+    assert future_birth.status_code == 422
+    assert "La fecha de nacimiento no puede ser futura." in body(future_birth)
+
+    future_entry = add_animal("A-014", entry_date="01/01/2999")
+    assert future_entry.status_code == 422
+    assert "La fecha de ingreso no puede ser futura." in body(future_entry)
+
+    before_birth = add_animal(
+        "A-015", birth_date="10/05/2025", entry_date="09/05/2025"
+    )
+    assert before_birth.status_code == 422
+    assert "La fecha de ingreso no puede ser anterior al nacimiento." in body(
+        before_birth
+    )
+
+    # Un animal nuevo propone la fecha de hoy como ingreso.
+    new_form = body(client.get("/animales/nuevo"))
+    assert 'name="entry_date"' in new_form
+    assert human_date(today_iso()) in new_form
+
+    # Editar permite cambiar el ingreso y guarda en ISO.
+    updated = client.post(
+        f"/animales/{animal_id}/editar",
+        data={
+            "ear_tag": "A-010",
+            "name": "Canela",
+            "sex": "Hembra",
+            "breed": "Brahman",
+            "birth_date": "28/12/2024",
+            "entry_date": "07/02/2025",
+            "lot": "Norte",
+            "status": "Activo",
+            "notes": "",
+        },
+    )
+    assert updated.status_code == 302
+    assert "7 de febrero de 2025" in body(client.get(updated.headers["Location"]))
+    animals_csv = (
+        client.get("/exportar/animales.csv").get_data(as_text=True).lstrip("\ufeff")
+    )
+    rows = list(csv.reader(io.StringIO(animals_csv), delimiter=";"))
+    header = rows[0]
+    entry_index = header.index("Fecha de ingreso")
+    assert rows[1][entry_index] == human_date("2025-02-07")
+
+
+def test_weight_sanitation_links_vaccination_and_syncs_on_edit_and_delete(
+    client, add_animal
+):
+    animal_id = animal_id_from(add_animal("A-020", name="Luna"))
+    base = f"/animales/{animal_id}"
+    weight_date = offset_iso(-2)
+    next_due = offset_iso(18)
+
+    created = client.post(
+        f"{base}/pesar",
+        data={
+            "date": weight_date,
+            "kg": "280,5",
+            "operator": "Ana",
+            "notes": "",
+            "san_vaccination": "1",
+            "san_vaccine_product": "",
+            "san_vaccine_next_due": next_due,
+            "san_vaccine_dose": "2 ml",
+            "san_vaccine_lot": "L-7",
+            "san_nuches": "1",
+            "san_nuches_product": "Ivermectina",
+            "san_fly_bath": "1",
+            "san_fly_product": "Cipermetrina",
+        },
+    )
+    assert created.status_code == 302
+    quick_page = body(client.get(created.headers["Location"]))
+    assert "Vacunación" in quick_page
+    assert "Saca de nuches: Ivermectina" in quick_page
+    assert "Baño moscas/tábanos: Cipermetrina" in quick_page
+
+    detail = body(client.get(base))
+    assert "Vacunación" in detail
+    assert "Saca de nuches: Ivermectina" in detail
+    assert "Baño moscas/tábanos: Cipermetrina" in detail
+    # La vacunación ligada aparece en el historial sanitario con producto por defecto.
+    vac_page = body(client.get(f"{base}#sanidad"))
+    assert "Vacunación" in vac_page
+    assert "L-7" in vac_page
+    assert "Vence en 18 días" in vac_page or "Vence en 17 días" in vac_page
+
+    # CSV de pesajes y respaldo incluyen el saneamiento y la vacunación ligada.
+    csv_text = client.get("/exportar/pesajes.csv").get_data(as_text=True)
+    rows = list(csv.reader(io.StringIO(csv_text.lstrip("\ufeff")), delimiter=";"))
+    assert rows[1][6] == "Sí"
+    assert rows[1][7] == "Vacunación"
+    assert rows[1][8] == human_date(next_due)
+    assert rows[1][9] == "Sí"
+    assert rows[1][10] == "Ivermectina"
+    assert rows[1][11] == "Sí"
+    assert rows[1][12] == "Cipermetrina"
+
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(payload["saneamiento"]) == 1
+    san = payload["saneamiento"][0]
+    assert san["vaccinated"] == 1
+    assert san["vaccine_dose"] == "2 ml"
+    assert san["vaccination_id"] is not None
+    assert len(payload["vacunaciones"]) == 1
+    vaccination = payload["vacunaciones"][0]
+    assert vaccination["product"] == "Vacunación"
+    assert vaccination["dose"] == "2 ml"
+    assert vaccination["vaccine_lot"] == "L-7"
+    assert vaccination["next_due_date"] == next_due
+    assert vaccination["id"] == san["vaccination_id"]
+
+    weight_id = int(re.search(r"/pesos/(\d+)/editar", detail).group(1))
+
+    # Editar pesaje actualiza la vacunación ligada y quita la vacunación si se desmarca.
+    edited = client.post(
+        f"/pesos/{weight_id}/editar",
+        data={
+            "date": weight_date,
+            "kg": "285",
+            "operator": "Luis",
+            "notes": "Con saneamiento",
+            "san_vaccination": "1",
+            "san_vaccine_product": "Aftosa",
+            "san_vaccine_next_due": offset_iso(30),
+            "san_vaccine_dose": "3 ml",
+            "san_vaccine_lot": "L-8",
+            "san_nuches": "1",
+            "san_nuches_product": "Ivermectina",
+        },
+    )
+    assert edited.status_code == 302
+    edited_html = body(client.get(edited.headers["Location"]))
+    assert "Vacunación: Aftosa" in edited_html
+    assert "Saca de nuches: Ivermectina" in edited_html
+    assert "Baño moscas/tábanos" not in edited_html
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(payload["saneamiento"]) == 1
+    assert payload["saneamiento"][0]["vaccination_id"] == vaccination["id"]
+    assert payload["saneamiento"][0]["grub_removal"] == 1
+    assert payload["saneamiento"][0]["fly_bath"] == 0
+    assert payload["vacunaciones"][0]["product"] == "Aftosa"
+    assert payload["vacunaciones"][0]["dose"] == "3 ml"
+    assert payload["vacunaciones"][0]["operator"] == "Luis"
+    assert payload["vacunaciones"][0]["next_due_date"] == offset_iso(30)
+
+    edit_page = body(client.get(f"/pesos/{weight_id}/editar"))
+    assert 'value="Aftosa"' in edit_page
+    assert 'value="Ivermectina"' in edit_page
+
+    # Desmarcar vacunación elimina el registro ligado, conserva el resto del saneamiento.
+    unlinked = client.post(
+        f"/pesos/{weight_id}/editar",
+        data={
+            "date": weight_date,
+            "kg": "285",
+            "operator": "Luis",
+            "notes": "",
+            "san_nuches": "1",
+            "san_nuches_product": "Ivermectina",
+        },
+    )
+    assert unlinked.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert payload["vacunaciones"] == []
+    assert len(payload["saneamiento"]) == 1
+    assert payload["saneamiento"][0]["vaccinated"] == 0
+    assert payload["saneamiento"][0]["vaccination_id"] is None
+    assert "Vacunación:" not in body(client.get(unlinked.headers["Location"]))
+
+    # Volver a marcar vacunación crea una nueva vacunación ligada.
+    relinked = client.post(
+        f"/pesos/{weight_id}/editar",
+        data={
+            "date": weight_date,
+            "kg": "285",
+            "operator": "Luis",
+            "notes": "",
+            "san_vaccination": "1",
+        },
+    )
+    assert relinked.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(payload["vacunaciones"]) == 1
+    assert payload["vacunaciones"][0]["product"] == "Vacunación"
+    assert payload["saneamiento"][0]["vaccination_id"] == payload["vacunaciones"][0]["id"]
+
+    # Eliminar el pesaje elimina también la vacunación ligada y el saneamiento.
+    deleted = client.post(f"/pesos/{weight_id}/eliminar")
+    assert deleted.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert payload["pesajes"] == []
+    assert payload["vacunaciones"] == []
+    assert payload["saneamiento"] == []
+
+
+def test_weight_sanitation_validation_and_quick_errors(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-030"))
+    base = f"/animales/{animal_id}"
+    weight_date = offset_iso(-1)
+
+    bad_due = client.post(
+        f"{base}/pesar",
+        data={
+            "date": weight_date,
+            "kg": "300",
+            "operator": "Ana",
+            "san_vaccination": "1",
+            "san_vaccine_next_due": offset_iso(-5),
+        },
+    )
+    assert bad_due.status_code == 422
+    bad_html = body(bad_due)
+    assert "La próxima dosis no puede ser anterior al pesaje." in bad_html
+    assert 'data-quick-error="san_vaccine_next_due"' in bad_html
+    assert 'value="300' in bad_html
+    assert 'name="san_vaccination"' in bad_html
+    # No se guardó nada.
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert payload["pesajes"] == []
+    assert payload["vacunaciones"] == []
+
+    invalid_due = client.post(
+        f"{base}/pesos",
+        data={
+            "date": weight_date,
+            "kg": "300",
+            "operator": "Ana",
+            "san_vaccination": "1",
+            "san_vaccine_next_due": "31/02/2026",
+        },
+    )
+    assert invalid_due.status_code == 422
+    assert "Usa una fecha válida (dd/mm/aaaa)." in body(invalid_due)
+
+    # Sin vacunación marcada la fecha de próxima dosis no bloquea.
+    created = client.post(
+        f"{base}/pesar",
+        data={
+            "date": weight_date,
+            "kg": "301",
+            "operator": "Ana",
+            "san_vaccination": "",
+            "san_vaccine_next_due": "no-es-fecha",
+            "san_fly_bath": "1",
+        },
+    )
+    assert created.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert payload["vacunaciones"] == []
+    assert payload["saneamiento"][0]["fly_bath"] == 1
+    assert payload["saneamiento"][0]["vaccinated"] == 0
+    assert payload["saneamiento"][0]["vaccine_next_due_date"] is None
+
+    # Quitar todo el saneamiento al editar limpia la fila.
+    detail = body(client.get(base))
+    weight_id = int(re.search(r"/pesos/(\d+)/editar", detail).group(1))
+    cleared = client.post(
+        f"/pesos/{weight_id}/editar",
+        data={"date": weight_date, "kg": "301", "operator": "Ana", "notes": ""},
+    )
+    assert cleared.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert payload["saneamiento"] == []
+
+
+def test_quick_weight_renders_sanitation_component(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-040", name="Estrella"))
+    html = body(client.get(f"/animales/{animal_id}/pesar"))
+    assert "Plan de saneamiento" in html
+    assert 'name="san_vaccination"' in html
+    assert 'name="san_nuches"' in html
+    assert 'name="san_fly_bath"' in html
+    assert 'name="san_vaccine_next_due"' in html
+    detail = body(client.get(f"/animales/{animal_id}"))
+    assert "Plan de saneamiento" in detail
+    edit = body(client.get(f"/animales/{animal_id}/editar"))
+    assert 'data-date-input' in edit
+    assert "calendar" not in edit.lower() or "date-input__picker" in edit

@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS animals (
     sex TEXT NOT NULL CHECK (sex IN ('Macho', 'Hembra')),
     breed TEXT NOT NULL DEFAULT '',
     birth_date TEXT,
+    entry_date TEXT,
     lot TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'Activo' CHECK (status IN ('Activo', 'Vendido', 'Fallecido')),
     notes TEXT NOT NULL DEFAULT '',
@@ -80,6 +81,30 @@ CREATE TABLE IF NOT EXISTS vaccinations (
 
 CREATE INDEX IF NOT EXISTS idx_vaccinations_animal_date
     ON vaccinations (animal_id, date DESC);
+
+CREATE TABLE IF NOT EXISTS weight_sanitation (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    weight_id INTEGER NOT NULL UNIQUE REFERENCES weights(id) ON DELETE CASCADE,
+    animal_id INTEGER NOT NULL REFERENCES animals(id) ON DELETE CASCADE,
+    vaccinated INTEGER NOT NULL DEFAULT 0,
+    vaccine_product TEXT NOT NULL DEFAULT '',
+    vaccine_dose TEXT NOT NULL DEFAULT '',
+    vaccine_lot TEXT NOT NULL DEFAULT '',
+    vaccine_next_due_date TEXT,
+    grub_removal INTEGER NOT NULL DEFAULT 0,
+    grub_product TEXT NOT NULL DEFAULT '',
+    fly_bath INTEGER NOT NULL DEFAULT 0,
+    fly_product TEXT NOT NULL DEFAULT '',
+    vaccination_id INTEGER REFERENCES vaccinations(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_weight_sanitation_weight
+    ON weight_sanitation (weight_id);
+
+CREATE INDEX IF NOT EXISTS idx_weight_sanitation_animal
+    ON weight_sanitation (animal_id);
 """
 
 
@@ -153,6 +178,18 @@ def _ensure_weight_photo_column(connection) -> None:
         connection.commit()
 
 
+def _ensure_animal_entry_date_column(connection) -> None:
+    """Migración idempotente para bases creadas antes de la fecha de ingreso."""
+    cursor = connection.execute("PRAGMA table_info(animals)")
+    try:
+        columns = {row[1] for row in cursor.fetchall()}
+    finally:
+        cursor.close()
+    if "entry_date" not in columns:
+        connection.execute("ALTER TABLE animals ADD COLUMN entry_date TEXT")
+        connection.commit()
+
+
 def init_db() -> None:
     """Crea las tablas e índices si aún no existen (idempotente)."""
     connection = connect()
@@ -166,6 +203,7 @@ def init_db() -> None:
         connection.executescript(SCHEMA)
         connection.commit()
         _ensure_weight_photo_column(connection)
+        _ensure_animal_entry_date_column(connection)
     finally:
         connection.close()
 

@@ -37,6 +37,19 @@
         {{ animal.ear_tag }}{% if animal.name %} · {{ animal.name }}{% endif %} · {{ saved_weight.date|fecha_larga }}
         {% if saved_weight.operator %} · {{ saved_weight.operator }}{% endif %}
       </p>
+      {% if saved_sanitation and (saved_sanitation.vaccinated or saved_sanitation.grub_removal or saved_sanitation.fly_bath) %}
+      <ul class="sanitation-tags quick-success__sanitation" aria-label="Plan de saneamiento">
+        {% if saved_sanitation.vaccinated %}
+        <li>Vacunación{% if saved_sanitation.vaccine_product %}: {{ saved_sanitation.vaccine_product }}{% endif %}</li>
+        {% endif %}
+        {% if saved_sanitation.grub_removal %}
+        <li>Saca de nuches{% if saved_sanitation.grub_product %}: {{ saved_sanitation.grub_product }}{% endif %}</li>
+        {% endif %}
+        {% if saved_sanitation.fly_bath %}
+        <li>Baño moscas/tábanos{% if saved_sanitation.fly_product %}: {{ saved_sanitation.fly_product }}{% endif %}</li>
+        {% endif %}
+      </ul>
+      {% endif %}
     </div>
     {% if saved_weight.photo_url %}
     <div class="quick-success__photo">
@@ -123,6 +136,11 @@
           <textarea id="peso-notes" name="notes" rows="2" maxlength="500" placeholder="Ej.: Pesado en báscula del corral.">{{ form.notes }}</textarea>
         </div>
       </details>
+
+      {% set sanitation = sanitation_form %}
+      {% set san_errors = errors %}
+      {% set san_prefix = "peso-san" %}
+      {% include "_sanitation_fields.html" %}
 
       <div class="quick-save">
         <div class="quick-save__inner">

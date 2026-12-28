@@ -72,13 +72,41 @@
 
         <div class="field">
           <label for="birth_date">Fecha de nacimiento <span class="field-optional">opcional</span></label>
-          <input id="birth_date" name="birth_date" type="date" value="{{ form.birth_date }}"
-                 max="{{ today_iso }}" class="{% if errors.birth_date %}is-invalid{% endif %}"
-                 {% if errors.birth_date %}aria-invalid="true" aria-describedby="birth_date_error"{% endif %}>
+          <div class="date-input" data-date-input>
+            <input id="birth_date" name="birth_date" type="text" inputmode="numeric" value="{{ form.birth_date }}"
+                   maxlength="10" autocomplete="off" placeholder="dd/mm/aaaa"
+                   class="date-input__text{% if errors.birth_date %} is-invalid{% endif %}" data-date-text
+                   {% if errors.birth_date %}aria-invalid="true" aria-describedby="birth_date_error"{% endif %}>
+            <span class="date-input__picker-wrap">
+              <button class="icon-btn date-input__picker" type="button" tabindex="-1" aria-hidden="true" title="Elegir en calendario">{{ icon('calendar', 18) }}</button>
+              <input class="date-input__native" type="date" value="{{ form.birth_date|fecha_iso }}" max="{{ today_iso }}"
+                     aria-label="Elegir fecha de nacimiento en el calendario" data-date-native>
+            </span>
+          </div>
           {% if errors.birth_date %}
           <p class="field-error" id="birth_date_error">{{ errors.birth_date }}</p>
           {% else %}
-          <p class="field-help">Con la fecha calculamos la edad automáticamente.</p>
+          <p class="field-help">Escribe dd/mm/aaaa o tócalo para elegir en el calendario. Calculamos la edad automáticamente.</p>
+          {% endif %}
+        </div>
+
+        <div class="field">
+          <label for="entry_date">Ingreso a la finca <span class="field-optional">opcional</span></label>
+          <div class="date-input" data-date-input>
+            <input id="entry_date" name="entry_date" type="text" inputmode="numeric" value="{{ form.entry_date }}"
+                   maxlength="10" autocomplete="off" placeholder="dd/mm/aaaa"
+                   class="date-input__text{% if errors.entry_date %} is-invalid{% endif %}" data-date-text
+                   {% if errors.entry_date %}aria-invalid="true" aria-describedby="entry_date_error"{% endif %}>
+            <span class="date-input__picker-wrap">
+              <button class="icon-btn date-input__picker" type="button" tabindex="-1" aria-hidden="true" title="Elegir en calendario">{{ icon('calendar', 18) }}</button>
+              <input class="date-input__native" type="date" value="{{ form.entry_date|fecha_iso }}" max="{{ today_iso }}"
+                     aria-label="Elegir fecha de ingreso en el calendario" data-date-native>
+            </span>
+          </div>
+          {% if errors.entry_date %}
+          <p class="field-error" id="entry_date_error">{{ errors.entry_date }}</p>
+          {% else %}
+          <p class="field-help">Fecha en que llegó a la finca; si nació aquí, usa la misma del nacimiento. En un animal nuevo inicia con la fecha de hoy.</p>
           {% endif %}
         </div>
       </div>

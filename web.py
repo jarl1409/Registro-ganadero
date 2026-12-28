@@ -69,6 +69,194 @@ def _default_vaccination_form() -> dict:
     }
 
 
+def _default_sanitation_form() -> dict:
+    return {
+        "vaccinated": False,
+        "vaccine_product": "",
+        "vaccine_dose": "",
+        "vaccine_lot": "",
+        "vaccine_next_due_date": "",
+        "grub_removal": False,
+        "grub_product": "",
+        "fly_bath": False,
+        "fly_product": "",
+    }
+
+
+def _sanitation_form_from_row(row: dict | None) -> dict:
+    if not row:
+        return _default_sanitation_form()
+    return {
+        "vaccinated": bool(row.get("vaccinated")),
+        "vaccine_product": row.get("vaccine_product") or "",
+        "vaccine_dose": row.get("vaccine_dose") or "",
+        "vaccine_lot": row.get("vaccine_lot") or "",
+        "vaccine_next_due_date": row.get("vaccine_next_due_date") or "",
+        "grub_removal": bool(row.get("grub_removal")),
+        "grub_product": row.get("grub_product") or "",
+        "fly_bath": bool(row.get("fly_bath")),
+        "fly_product": row.get("fly_product") or "",
+    }
+
+
+def _sanitation_active(sanitation: dict) -> bool:
+    return bool(
+        sanitation.get("vaccinated")
+        or sanitation.get("grub_removal")
+        or sanitation.get("fly_bath")
+    )
+
+
+SANITATION_NOTE = "Plan de saneamiento (pesaje)"
+
+
+def _create_sanitation_vaccination(
+    conn, animal_id: int, weight_date: str, operator: str, sanitation: dict, timestamp: str
+) -> int | None:
+    return db.execute_write(
+        conn,
+        """
+        INSERT INTO vaccinations
+            (animal_id, date, product, dose, vaccine_lot, operator,
+             next_due_date, notes, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            animal_id,
+            weight_date,
+            sanitation["vaccine_product"] or "Vacunación",
+            sanitation["vaccine_dose"],
+            sanitation["vaccine_lot"],
+            operator,
+            sanitation["vaccine_next_due_date"] or None,
+            SANITATION_NOTE,
+            timestamp,
+            timestamp,
+        ),
+    )
+
+
+def _sync_sanitation(
+    conn,
+    animal_id: int,
+    weight_id: int,
+    weight_date: str,
+    operator: str,
+    sanitation: dict,
+    timestamp: str,
+    existing_row: dict | None = None,
+) -> None:
+    """Guarda el plan de saneamiento y mantiene sincronizada su vacunación."""
+    row = existing_row
+    if row is None:
+        row = db.fetch_one(
+            conn,
+            "SELECT * FROM weight_sanitation WHERE weight_id = ?",
+            (weight_id,),
+        )
+    linked_id = row.get("vaccination_id") if row else None
+
+    if not _sanitation_active(sanitation):
+        if linked_id:
+            db.execute_write(
+                conn,
+                "DELETE FROM vaccinations WHERE id = ? AND animal_id = ?",
+                (linked_id, animal_id),
+            )
+        if row:
+            db.execute_write(
+                conn,
+                "DELETE FROM weight_sanitation WHERE weight_id = ?",
+                (weight_id,),
+            )
+        return
+
+    if sanitation["vaccinated"]:
+        linked = None
+        if linked_id:
+            linked = db.fetch_one(
+                conn,
+                "SELECT id FROM vaccinations WHERE id = ? AND animal_id = ?",
+                (linked_id, animal_id),
+            )
+        if linked:
+            db.execute_write(
+                conn,
+                """
+                UPDATE vaccinations
+                SET date = ?, product = ?, dose = ?, vaccine_lot = ?,
+                    operator = ?, next_due_date = ?, updated_at = ?
+                WHERE id = ? AND animal_id = ?
+                """,
+                (
+                    weight_date,
+                    sanitation["vaccine_product"] or "Vacunación",
+                    sanitation["vaccine_dose"],
+                    sanitation["vaccine_lot"],
+                    operator,
+                    sanitation["vaccine_next_due_date"] or None,
+                    timestamp,
+                    linked_id,
+                    animal_id,
+                ),
+            )
+        else:
+            linked_id = _create_sanitation_vaccination(
+                conn, animal_id, weight_date, operator, sanitation, timestamp
+            )
+    else:
+        if linked_id:
+            db.execute_write(
+                conn,
+                "DELETE FROM vaccinations WHERE id = ? AND animal_id = ?",
+                (linked_id, animal_id),
+            )
+        linked_id = None
+
+    vaccine_product = (
+        (sanitation["vaccine_product"] or "Vacunación")
+        if sanitation["vaccinated"]
+        else sanitation["vaccine_product"]
+    )
+    values = (
+        int(sanitation["vaccinated"]),
+        vaccine_product,
+        sanitation["vaccine_dose"],
+        sanitation["vaccine_lot"],
+        sanitation["vaccine_next_due_date"] or None,
+        int(sanitation["grub_removal"]),
+        sanitation["grub_product"],
+        int(sanitation["fly_bath"]),
+        sanitation["fly_product"],
+        linked_id,
+    )
+    if row:
+        db.execute_write(
+            conn,
+            """
+            UPDATE weight_sanitation
+            SET vaccinated = ?, vaccine_product = ?, vaccine_dose = ?,
+                vaccine_lot = ?, vaccine_next_due_date = ?, grub_removal = ?,
+                grub_product = ?, fly_bath = ?, fly_product = ?,
+                vaccination_id = ?, updated_at = ?
+            WHERE weight_id = ?
+            """,
+            values + (timestamp, weight_id),
+        )
+    else:
+        db.execute_write(
+            conn,
+            """
+            INSERT INTO weight_sanitation
+                (weight_id, animal_id, vaccinated, vaccine_product, vaccine_dose,
+                 vaccine_lot, vaccine_next_due_date, grub_removal, grub_product,
+                 fly_bath, fly_product, vaccination_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (weight_id, animal_id) + values + (timestamp, timestamp),
+        )
+
+
 def _request_db():
     if "db" not in g:
         g.db = db.connect()
@@ -133,6 +321,14 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
     vaccinations, alerts = domain.calculate_reminders(
         vaccination_rows, today=date.today()
     )
+    sanitation_rows = db.fetch_all(
+        conn,
+        "SELECT * FROM weight_sanitation WHERE animal_id = ?",
+        (animal["id"],),
+    )
+    sanitation_by_weight = {row["weight_id"]: row for row in sanitation_rows}
+    for row in metrics["rows_asc"]:
+        row["sanitation"] = sanitation_by_weight.get(row["id"])
     chart_data = {
         "labels": [domain.format_date_short(w["date"]) for w in metrics["rows_asc"]],
         "full_labels": [domain.format_date_medium(w["date"]) for w in metrics["rows_asc"]],
@@ -162,6 +358,7 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
         "chart_data": chart_data,
         "weight_form": _default_weight_form(),
         "weight_errors": {},
+        "sanitation_form": _default_sanitation_form(),
         "vaccination_form": _default_vaccination_form(),
         "vaccination_errors": {},
     }
@@ -171,7 +368,7 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
 
 def _quick_weight_context(
     conn, animal: dict, *, form: dict | None = None, errors: dict | None = None,
-    saved_weight: dict | None = None,
+    saved_weight: dict | None = None, sanitation_form: dict | None = None,
 ) -> dict:
     weights_raw = db.fetch_all(
         conn,
@@ -179,6 +376,13 @@ def _quick_weight_context(
         (animal["id"],),
     )
     metrics = domain.calculate_weight_metrics(weights_raw, today=date.today())
+    saved_sanitation = None
+    if saved_weight:
+        saved_sanitation = db.fetch_one(
+            conn,
+            "SELECT * FROM weight_sanitation WHERE weight_id = ?",
+            (saved_weight["id"],),
+        )
     return {
         "active": "animals",
         "animal": animal,
@@ -186,12 +390,23 @@ def _quick_weight_context(
         "form": form or _default_weight_form(),
         "errors": errors or {},
         "saved_weight": saved_weight,
+        "saved_sanitation": saved_sanitation,
+        "sanitation_form": sanitation_form or _default_sanitation_form(),
     }
 
 
-def _store_new_weight(conn, animal_id: int, form, files) -> tuple[dict, dict, int | None]:
-    """Valida y guarda un pesaje nuevo (con foto opcional). Devuelve datos, errores e id."""
+def _store_new_weight(
+    conn, animal_id: int, form, files
+) -> tuple[dict, dict, dict, int | None]:
+    """Valida y guarda un pesaje nuevo, su foto y el plan de saneamiento."""
     data, errors = domain.validate_weight_form(form)
+    weight_date = None
+    if "date" not in errors and data["date"]:
+        weight_date = domain.parse_date(data["date"])
+    sanitation, san_errors = domain.validate_sanitation_form(
+        form, weight_date=weight_date
+    )
+    errors.update(san_errors)
     photo = None
     if not errors:
         try:
@@ -235,7 +450,18 @@ def _store_new_weight(conn, animal_id: int, form, files) -> tuple[dict, dict, in
                 errors["date"] = (
                     "Ya existe un pesaje para ese día. Edita el registro existente."
                 )
-    return data, errors, new_id
+            else:
+                if new_id and _sanitation_active(sanitation):
+                    _sync_sanitation(
+                        conn,
+                        animal_id,
+                        new_id,
+                        data["date"],
+                        data["operator"],
+                        sanitation,
+                        timestamp,
+                    )
+    return data, sanitation, errors, new_id
 
 
 def _like_pattern(text: str) -> str:
@@ -288,6 +514,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         fecha_corta=domain.format_date_short,
         fecha_media=domain.format_date_medium,
         fecha_larga=domain.format_date_long,
+        fecha_input=domain.date_to_input,
+        fecha_iso=domain.date_to_iso_input,
         num=domain.format_number,
         signo=domain.format_signed,
         edad=domain.age_short,
@@ -626,6 +854,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "sex": "",
                 "breed": "",
                 "birth_date": "",
+                "entry_date": domain.format_date(date.today()),
                 "lot": "",
                 "status": "Activo",
                 "notes": "",
@@ -657,9 +886,9 @@ def create_app(test_config: dict | None = None) -> Flask:
                 conn,
                 """
                 INSERT INTO animals
-                    (ear_tag, name, sex, breed, birth_date, lot, status, notes,
-                     is_deleted, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                    (ear_tag, name, sex, breed, birth_date, entry_date, lot,
+                     status, notes, is_deleted, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """,
                 (
                     data["ear_tag"],
@@ -667,6 +896,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     data["sex"],
                     data["breed"],
                     data["birth_date"] or None,
+                    data["entry_date"] or None,
                     data["lot"],
                     data["status"],
                     data["notes"],
@@ -706,7 +936,8 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "name": animal["name"],
                 "sex": animal["sex"],
                 "breed": animal["breed"],
-                "birth_date": animal["birth_date"] or "",
+                "birth_date": domain.date_to_input(animal["birth_date"]),
+                "entry_date": domain.date_to_input(animal.get("entry_date")),
                 "lot": animal["lot"],
                 "status": animal["status"],
                 "notes": animal["notes"],
@@ -751,7 +982,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 """
                 UPDATE animals
                 SET ear_tag = ?, name = ?, sex = ?, breed = ?, birth_date = ?,
-                    lot = ?, status = ?, notes = ?, updated_at = ?
+                    entry_date = ?, lot = ?, status = ?, notes = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -760,6 +991,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     data["sex"],
                     data["breed"],
                     data["birth_date"] or None,
+                    data["entry_date"] or None,
                     data["lot"],
                     data["status"],
                     data["notes"],
@@ -826,12 +1058,16 @@ def create_app(test_config: dict | None = None) -> Flask:
     def weight_quick_create(animal_id: int):
         conn = _request_db()
         animal = _animal_or_404(conn, animal_id)
-        data, errors, new_id = _store_new_weight(
+        data, sanitation, errors, new_id = _store_new_weight(
             conn, animal_id, request.form, request.files
         )
         if errors:
             context = _quick_weight_context(
-                conn, animal, form={**data, "photo_url": ""}, errors=errors
+                conn,
+                animal,
+                form={**data, "photo_url": ""},
+                sanitation_form=sanitation,
+                errors=errors,
             )
             return render_template("weight_quick.html", **context), 422
         return redirect(
@@ -842,13 +1078,17 @@ def create_app(test_config: dict | None = None) -> Flask:
     def weight_create(animal_id: int):
         conn = _request_db()
         animal = _animal_or_404(conn, animal_id)
-        data, errors, _ = _store_new_weight(
+        data, sanitation, errors, _ = _store_new_weight(
             conn, animal_id, request.form, request.files
         )
         if errors:
             form = {**data, "photo_url": ""}
             context = _animal_detail_context(
-                conn, animal, weight_form=form, weight_errors=errors
+                conn,
+                animal,
+                weight_form=form,
+                sanitation_form=sanitation,
+                weight_errors=errors,
             )
             return render_template("animal_detail.html", **context), 422
         return redirect(
@@ -864,6 +1104,11 @@ def create_app(test_config: dict | None = None) -> Flask:
             "ear_tag": weight["ear_tag"],
             "name": weight["animal_name"],
         }
+        existing_sanitation = db.fetch_one(
+            conn,
+            "SELECT * FROM weight_sanitation WHERE weight_id = ?",
+            (weight_id,),
+        )
 
         if request.method == "GET":
             form = {
@@ -879,10 +1124,18 @@ def create_app(test_config: dict | None = None) -> Flask:
                 weight=weight,
                 animal=animal_ref,
                 form=form,
+                sanitation_form=_sanitation_form_from_row(existing_sanitation),
                 errors={},
             )
 
         data, errors = domain.validate_weight_form(request.form)
+        weight_date = None
+        if "date" not in errors and data["date"]:
+            weight_date = domain.parse_date(data["date"])
+        sanitation, san_errors = domain.validate_sanitation_form(
+            request.form, weight_date=weight_date
+        )
+        errors.update(san_errors)
         photo = None
         if not errors:
             try:
@@ -906,6 +1159,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     weight=weight_view,
                     animal=animal_ref,
                     form={**data, "photo_url": weight.get("photo_url") or ""},
+                    sanitation_form=sanitation,
                     errors=errors,
                 ),
                 422,
@@ -933,11 +1187,13 @@ def create_app(test_config: dict | None = None) -> Flask:
                     weight=weight_view,
                     animal=animal_ref,
                     form={**data, "photo_url": old_photo},
+                    sanitation_form=sanitation,
                     errors=errors,
                 ),
                 422,
             )
 
+        timestamp = domain.now_iso()
         try:
             db.execute_write(
                 conn,
@@ -953,7 +1209,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     data["operator"],
                     data["notes"],
                     new_photo,
-                    domain.now_iso(),
+                    timestamp,
                     weight_id,
                 ),
             )
@@ -970,11 +1226,22 @@ def create_app(test_config: dict | None = None) -> Flask:
                     weight=weight_view,
                     animal=animal_ref,
                     form={**data, "photo_url": old_photo},
+                    sanitation_form=sanitation,
                     errors=errors,
                 ),
                 422,
             )
 
+        _sync_sanitation(
+            conn,
+            weight["animal_id"],
+            weight_id,
+            data["date"],
+            data["operator"],
+            sanitation,
+            timestamp,
+            existing_row=existing_sanitation,
+        )
         if old_photo and old_photo != new_photo:
             storage.delete_photo(old_photo)
         return redirect(
@@ -986,7 +1253,21 @@ def create_app(test_config: dict | None = None) -> Flask:
     def weight_delete(weight_id: int):
         conn = _request_db()
         weight = _weight_or_404(conn, weight_id)
+        sanitation = db.fetch_one(
+            conn,
+            "SELECT * FROM weight_sanitation WHERE weight_id = ?",
+            (weight_id,),
+        )
+        db.execute_write(
+            conn, "DELETE FROM weight_sanitation WHERE weight_id = ?", (weight_id,)
+        )
         db.execute_write(conn, "DELETE FROM weights WHERE id = ?", (weight_id,))
+        if sanitation and sanitation.get("vaccination_id"):
+            db.execute_write(
+                conn,
+                "DELETE FROM vaccinations WHERE id = ? AND animal_id = ?",
+                (sanitation["vaccination_id"], weight["animal_id"]),
+            )
         if weight.get("photo_url"):
             storage.delete_photo(weight["photo_url"])
         return redirect(
@@ -1080,6 +1361,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 422,
             )
 
+        timestamp = domain.now_iso()
         db.execute_write(
             conn,
             """
@@ -1096,10 +1378,32 @@ def create_app(test_config: dict | None = None) -> Flask:
                 data["operator"],
                 data["next_due_date"],
                 data["notes"],
-                domain.now_iso(),
+                timestamp,
                 vaccination_id,
             ),
         )
+        if db.fetch_one(
+            conn,
+            "SELECT id FROM weight_sanitation WHERE vaccination_id = ?",
+            (vaccination_id,),
+        ):
+            db.execute_write(
+                conn,
+                """
+                UPDATE weight_sanitation
+                SET vaccine_product = ?, vaccine_dose = ?, vaccine_lot = ?,
+                    vaccine_next_due_date = ?, updated_at = ?
+                WHERE vaccination_id = ?
+                """,
+                (
+                    data["product"] or "",
+                    data["dose"],
+                    data["vaccine_lot"],
+                    data["next_due_date"],
+                    timestamp,
+                    vaccination_id,
+                ),
+            )
         return redirect(
             url_for(
                 "animal_detail", animal_id=vaccination["animal_id"], ok="vacunacion_actualizada"
@@ -1111,9 +1415,34 @@ def create_app(test_config: dict | None = None) -> Flask:
     def vaccination_delete(vaccination_id: int):
         conn = _request_db()
         vaccination = _vaccination_or_404(conn, vaccination_id)
+        linked_rows = db.fetch_all(
+            conn,
+            "SELECT * FROM weight_sanitation WHERE vaccination_id = ?",
+            (vaccination_id,),
+        )
         db.execute_write(
             conn, "DELETE FROM vaccinations WHERE id = ?", (vaccination_id,)
         )
+        timestamp = domain.now_iso()
+        for row in linked_rows:
+            if row["grub_removal"] or row["fly_bath"]:
+                db.execute_write(
+                    conn,
+                    """
+                    UPDATE weight_sanitation
+                    SET vaccination_id = NULL, vaccinated = 0,
+                        vaccine_product = '', vaccine_dose = '', vaccine_lot = '',
+                        vaccine_next_due_date = NULL, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (timestamp, row["id"]),
+                )
+            else:
+                db.execute_write(
+                    conn,
+                    "DELETE FROM weight_sanitation WHERE id = ?",
+                    (row["id"],),
+                )
         return redirect(
             url_for(
                 "animal_detail", animal_id=vaccination["animal_id"], ok="vacunacion_eliminada"
@@ -1184,6 +1513,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 row["sex"],
                 row["breed"],
                 domain.format_date(row["birth_date"]) if row["birth_date"] else "",
+                domain.format_date(row["entry_date"]) if row.get("entry_date") else "",
                 row["lot"],
                 row["status"],
                 domain.format_number(row["latest_weight"], 2)
@@ -1206,6 +1536,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "Sexo",
                 "Raza",
                 "Fecha de nacimiento",
+                "Fecha de ingreso",
                 "Lote",
                 "Estado",
                 "Último peso (kg)",
@@ -1221,9 +1552,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         rows = db.fetch_all(
             conn,
             """
-            SELECT w.*, a.ear_tag, a.name AS animal_name
+            SELECT w.*, a.ear_tag, a.name AS animal_name,
+                   s.vaccinated, s.vaccine_product, s.vaccine_next_due_date,
+                   s.grub_removal, s.grub_product, s.fly_bath, s.fly_product
             FROM weights w
             JOIN animals a ON a.id = w.animal_id
+            LEFT JOIN weight_sanitation s ON s.weight_id = w.id
             WHERE a.is_deleted = 0
             ORDER BY a.ear_tag COLLATE NOCASE ASC, w.date ASC, w.id ASC
             """,
@@ -1236,6 +1570,15 @@ def create_app(test_config: dict | None = None) -> Flask:
                 domain.format_number(row["kg"], 2),
                 row["operator"],
                 row["notes"],
+                "Sí" if row["vaccinated"] else "No",
+                row["vaccine_product"] or "",
+                domain.format_date(row["vaccine_next_due_date"])
+                if row["vaccine_next_due_date"]
+                else "",
+                "Sí" if row["grub_removal"] else "No",
+                row["grub_product"] or "",
+                "Sí" if row["fly_bath"] else "No",
+                row["fly_product"] or "",
                 row["photo_url"] or "",
             ]
             for row in rows
@@ -1250,6 +1593,13 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "Peso (kg)",
                 "Operador",
                 "Notas",
+                "Vacunación",
+                "Producto vacuna",
+                "Próxima dosis",
+                "Saca de nuches",
+                "Producto nuches",
+                "Baño moscas/tábanos",
+                "Producto baño",
                 "Foto (URL)",
             ],
             export_rows,
@@ -1309,6 +1659,9 @@ def create_app(test_config: dict | None = None) -> Flask:
             "pesajes": db.fetch_all(conn, "SELECT * FROM weights ORDER BY id"),
             "vacunaciones": db.fetch_all(
                 conn, "SELECT * FROM vaccinations ORDER BY id"
+            ),
+            "saneamiento": db.fetch_all(
+                conn, "SELECT * FROM weight_sanitation ORDER BY id"
             ),
         }
         return _download_json(f"respaldo-ganaderia-{_today_iso()}.json", payload)
