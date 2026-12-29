@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import html as html_lib
 import io
 import json
 import re
@@ -12,6 +13,14 @@ from conftest import animal_id_from, human_date, offset_iso, today_iso
 
 def body(response) -> str:
     return response.get_data(as_text=True)
+
+
+def catalog_from_page(markup: str) -> list[dict]:
+    match = re.search(
+        r'id="catalogo-productos" data-catalogo="([^"]*)"', markup
+    )
+    assert match, "No se encontró el catálogo embebido en la página"
+    return json.loads(html_lib.unescape(match.group(1)))
 
 
 def test_empty_dashboard_health_assets_and_security_headers(client):
@@ -1696,3 +1705,264 @@ def test_vaccine_suggestions_datalist_everywhere(client, add_animal):
     edit_weight = body(client.get(f"/pesos/{weight_id}/editar"))
     assert 'list="vacunas-existentes"' in edit_weight
     assert '<datalist id="vacunas-existentes">' in edit_weight
+
+
+def test_products_catalog_page_and_embeddable_catalog(client):
+    page = client.get("/productos")
+    assert page.status_code == 200
+    markup = body(page)
+    assert "Productos y fórmulas" in markup
+    assert "Delcinfox" in markup
+    assert "Imidocarb-LH" in markup
+    assert "Oxitetraciclina" in markup
+    assert "1 ml por cada 40 kg" in markup
+    assert "Dosis fija: 15 ml / 20 ml" in markup
+    assert 'href="/productos"' in markup
+
+    animal = animal_id_from(
+        client.post(
+            "/animales/nuevo",
+            data={
+                "ear_tag": "A-100",
+                "name": "Luna",
+                "sex": "Hembra",
+                "breed": "Brahman",
+                "birth_date": "2024-12-28",
+                "lot": "Norte",
+                "status": "Activo",
+                "notes": "",
+            },
+        )
+    )
+    quick = body(client.get(f"/animales/{animal}/pesar"))
+    catalog = catalog_from_page(quick)
+    by_name = {item["name"]: item for item in catalog}
+    assert by_name["Delcinfox"]["type"] == "linear"
+    assert by_name["Delcinfox"]["dose_ml"] == 1.0
+    assert by_name["Delcinfox"]["per_kg"] == 40.0
+    assert by_name["Imidocarb-LH"]["dose_ml"] == 2.5
+    assert by_name["Imidocarb-LH"]["per_kg"] == 100.0
+    assert by_name["Oxitetraciclina"]["options"] == [15.0, 20.0]
+    assert "data-dose-weight-input" in quick
+    assert 'data-product-input' in quick
+    assert 'data-dose-input' in quick
+    assert 'data-dose-suggestions' in quick
+
+
+def test_sanitation_and_vaccination_save_canonical_names(client, add_animal):
+    animal = animal_id_from(add_animal("A-101", name="Canela"))
+    quick = client.post(
+        f"/animales/{animal}/pesar",
+        data={
+            "date": offset_iso(-1),
+            "kg": "190.5",
+            "operator": "Ana",
+            "notes": "",
+            "san_vaccination": "1",
+            "san_vaccine_product": ["delcifox", "Imidocorb", "Oxitretraciclina", "Ivermectina"],
+            "san_vaccine_dose": ["5", "5", "20", "2"],
+            "san_vaccine_lot": ["", "", "", ""],
+            "san_vaccine_next_due": ["", "", "", ""],
+        },
+    )
+    assert quick.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    products = [v["product"] for v in payload["vacunaciones"]]
+    assert products == [
+        "Delcinfox",
+        "Imidocarb-LH",
+        "Oxitetraciclina",
+        "Ivermectina",
+    ]
+    assert payload["saneamiento"][0]["vaccine_product"] == "Delcinfox"
+    assert payload["vacunaciones"][0]["dose"] == "5 ml"
+
+    # Editar vacunación con alias también guarda el nombre canónico y actualiza el resumen.
+    vaccination_id = payload["vacunaciones"][0]["id"]
+    edited = client.post(
+        f"/vacunaciones/{vaccination_id}/editar",
+        data={
+            "date": offset_iso(-1),
+            "product": "Delcifox",
+            "dose": "4",
+            "vaccine_lot": "",
+            "operator": "Ana",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert edited.status_code == 302
+    updated = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert updated["vacunaciones"][0]["product"] == "Delcinfox"
+    assert updated["vacunaciones"][0]["dose"] == "4 ml"
+    assert updated["saneamiento"][0]["vaccine_product"] == "Delcinfox"
+
+    # Las sugerencias del datalist muestran nombres canónicos y el catálogo activo.
+    detail = body(client.get(f"/animales/{animal}"))
+    assert '<option value="Delcinfox"></option>' in detail
+    assert '<option value="Ivermectina"></option>' in detail
+    assert "data-dose-weight=" in detail
+
+
+def test_product_edit_rename_propagates_alias_formula_and_toggle(client, add_animal):
+    animal = animal_id_from(add_animal("A-102", name="Rayo"))
+    created = client.post(
+        f"/animales/{animal}/vacunaciones",
+        data={
+            "date": offset_iso(-1),
+            "product": "Imidocorb",
+            "dose": "5",
+            "vaccine_lot": "",
+            "operator": "Ana",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert created.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    product_id = None
+    page = body(client.get("/productos"))
+    for match in re.finditer(r'action="/productos/(\d+)/editar"', page):
+        block = page[match.start():match.start() + 4000]
+        if 'value="Imidocarb-LH"' in block:
+            product_id = int(match.group(1))
+            break
+    assert product_id is not None
+
+    edited = client.post(
+        f"/productos/{product_id}/editar",
+        data={
+            "name": "Imidocarb-LH",
+            "aliases": "Imidocarb, Imidocorb, Imidocor",
+            "formula_type": "linear",
+            "dose_ml": "3",
+            "per_kg": "100",
+            "options": "",
+            "rounding": "integer",
+            "is_active": "1",
+        },
+    )
+    assert edited.status_code == 302
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert backup["vacunaciones"][0]["product"] == "Imidocarb-LH"
+
+    # Renombrar el producto actualiza los registros existentes.
+    renamed = client.post(
+        f"/productos/{product_id}/editar",
+        data={
+            "name": "Imidocarb Plus",
+            "aliases": "Imidocarb, Imidocorb",
+            "formula_type": "linear",
+            "dose_ml": "3",
+            "per_kg": "100",
+            "options": "",
+            "rounding": "integer",
+            "is_active": "1",
+        },
+    )
+    assert renamed.status_code == 302
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert backup["vacunaciones"][0]["product"] == "Imidocarb Plus"
+
+    # Desactivar lo quita de las sugerencias y del catálogo embebido.
+    toggled = client.post(f"/productos/{product_id}/estado")
+    assert toggled.status_code == 302
+    quick = body(client.get(f"/animales/{animal}/pesar"))
+    catalog = catalog_from_page(quick)
+    assert "Imidocarb Plus" not in [item["name"] for item in catalog]
+    assert '<option value="Imidocarb Plus"></option>' not in quick
+    page = body(client.get("/productos"))
+    assert "Desactivado" in page
+    client.post(f"/productos/{product_id}/estado")
+    assert "Imidocarb Plus" in [
+        item["name"] for item in catalog_from_page(body(client.get(f"/animales/{animal}/pesar")))
+    ]
+
+
+def test_product_validation_conflicts_and_new_product(client):
+    page = body(client.get("/productos"))
+    assert 'action="/productos/nuevo"' in page
+
+    duplicate = client.post(
+        "/productos/nuevo",
+        data={
+            "name": "delcinfox",
+            "aliases": "",
+            "formula_type": "none",
+            "rounding": "integer",
+            "is_active": "1",
+        },
+    )
+    assert duplicate.status_code == 422
+    assert "Ya existe un producto" in body(duplicate)
+
+    alias_clash = client.post(
+        "/productos/nuevo",
+        data={
+            "name": "Nuevo",
+            "aliases": "Delcifox",
+            "formula_type": "none",
+            "rounding": "integer",
+            "is_active": "1",
+        },
+    )
+    assert alias_clash.status_code == 422
+    assert "ya pertenece" in body(alias_clash)
+
+    created = client.post(
+        "/productos/nuevo",
+        data={
+            "name": "Producto Nuevo",
+            "aliases": "Variante Nueva",
+            "formula_type": "options",
+            "dose_ml": "",
+            "per_kg": "",
+            "options": "10, 12",
+            "rounding": "integer",
+            "is_active": "1",
+        },
+    )
+    assert created.status_code == 302
+    page = body(client.get("/productos"))
+    assert "Producto Nuevo" in page
+    assert "Dosis fija: 10 ml / 12 ml" in page
+
+
+def test_vaccination_forms_receive_weight_and_dose_hooks(client, add_animal):
+    animal = animal_id_from(add_animal("A-103", name="Nube"))
+    client.post(
+        f"/animales/{animal}/pesar",
+        data={
+            "date": offset_iso(-2),
+            "kg": "129.5",
+            "operator": "Ana",
+            "notes": "",
+        },
+    )
+    detail = body(client.get(f"/animales/{animal}"))
+    assert 'data-vaccine-block data-dose-weight="129.5"' in detail
+    assert 'data-dose-field' in detail
+    assert 'data-dose-suggestions' in detail
+
+    client.post(
+        f"/animales/{animal}/vacunaciones",
+        data={
+            "date": offset_iso(-1),
+            "product": "Delcinfox",
+            "dose": "3",
+            "vaccine_lot": "",
+            "operator": "Ana",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    vaccination_id = payload["vacunaciones"][0]["id"]
+    edit_vaccine = body(client.get(f"/vacunaciones/{vaccination_id}/editar"))
+    assert 'data-vaccine-block data-dose-weight="129.5"' in edit_vaccine
+    assert 'data-product-input' in edit_vaccine
+
+    weight_id = payload["pesajes"][0]["id"]
+    edit_weight = body(client.get(f"/pesos/{weight_id}/editar"))
+    assert "data-dose-weight-input" in edit_weight
+    assert 'data-vaccine-block' in edit_weight

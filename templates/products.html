@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Productos y fórmulas{% endblock %}
+
+{% macro product_fields(f, errs, prefix) %}
+<div class="form-grid">
+  <div class="field">
+    <label for="{{ prefix }}-name">Nombre canónico <span class="req" aria-hidden="true">*</span></label>
+    <input id="{{ prefix }}-name" name="name" type="text" value="{{ f['name'] }}" maxlength="120" required autocomplete="off"
+           class="{% if errs.get('name') %}is-invalid{% endif %}"
+           {% if errs.get('name') %}aria-invalid="true" aria-describedby="{{ prefix }}-name-error"{% endif %}>
+    {% if errs.get('name') %}<p class="field-error" id="{{ prefix }}-name-error">{{ errs.get('name') }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label for="{{ prefix }}-aliases">Alias <span class="field-optional">opcional</span></label>
+    <input id="{{ prefix }}-aliases" name="aliases" type="text" value="{{ f['aliases'] }}" maxlength="400" autocomplete="off"
+           placeholder="Ej.: Delcifox, Delcinfox 40" class="{% if errs.get('aliases') %}is-invalid{% endif %}"
+           {% if errs.get('aliases') %}aria-invalid="true" aria-describedby="{{ prefix }}-aliases-error"{% endif %}>
+    {% if errs.get('aliases') %}<p class="field-error" id="{{ prefix }}-aliases-error">{{ errs.get('aliases') }}</p>{% endif %}
+    <p class="field-help">Sepáralos con coma. Si escribes un alias al vacunar o en el saneamiento, se guarda el nombre canónico.</p>
+  </div>
+</div>
+
+<div class="form-grid">
+  <div class="field">
+    <label for="{{ prefix }}-formula-type">Tipo de fórmula</label>
+    <select id="{{ prefix }}-formula-type" name="formula_type">
+      <option value="none"{% if f['formula_type'] == 'none' %} selected{% endif %}>Sin fórmula (texto libre)</option>
+      <option value="linear"{% if f['formula_type'] == 'linear' %} selected{% endif %}>Proporcional al peso</option>
+      <option value="options"{% if f['formula_type'] == 'options' %} selected{% endif %}>Opciones fijas (ml)</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="{{ prefix }}-rounding">Redondeo de la dosis calculada</label>
+    <select id="{{ prefix }}-rounding" name="rounding">
+      <option value="integer"{% if f['rounding'] != 'half' and f['rounding'] != 'decimal' %} selected{% endif %}>A ml enteros (recomendado)</option>
+      <option value="half"{% if f['rounding'] == 'half' %} selected{% endif %}>A medio ml</option>
+      <option value="decimal"{% if f['rounding'] == 'decimal' %} selected{% endif %}>A un decimal</option>
+    </select>
+  </div>
+</div>
+
+<div class="form-grid">
+  <div class="field">
+    <label for="{{ prefix }}-dose">Dosis (ml) <span class="field-optional">fórmula proporcional</span></label>
+    <input id="{{ prefix }}-dose" name="dose_ml" type="number" inputmode="decimal" step="0.01" min="0.01"
+           value="{{ f['dose_ml'] }}" placeholder="Ej.: 1"
+           class="{% if errs.get('dose_ml') %}is-invalid{% endif %}"
+           {% if errs.get('dose_ml') %}aria-invalid="true" aria-describedby="{{ prefix }}-dose-error"{% endif %}>
+    {% if errs.get('dose_ml') %}<p class="field-error" id="{{ prefix }}-dose-error">{{ errs.get('dose_ml') }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label for="{{ prefix }}-kg">Por cada (kg) <span class="field-optional">fórmula proporcional</span></label>
+    <input id="{{ prefix }}-kg" name="per_kg" type="number" inputmode="decimal" step="0.01" min="0.01"
+           value="{{ f['per_kg'] }}" placeholder="Ej.: 40"
+           class="{% if errs.get('per_kg') %}is-invalid{% endif %}"
+           {% if errs.get('per_kg') %}aria-invalid="true" aria-describedby="{{ prefix }}-kg-error"{% endif %}>
+    {% if errs.get('per_kg') %}<p class="field-error" id="{{ prefix }}-kg-error">{{ errs.get('per_kg') }}</p>{% endif %}
+  </div>
+</div>
+<p class="field-help">Para fórmula proporcional: dosis en ml por cada kg indicado. Ej.: 1 ml por cada 40 kg.</p>
+
+<div class="field">
+  <label for="{{ prefix }}-options">Opciones fijas de dosis (ml) <span class="field-optional">solo opciones fijas</span></label>
+  <input id="{{ prefix }}-options" name="options" type="text" value="{{ f['options'] }}" maxlength="200" autocomplete="off"
+         placeholder="Ej.: 15, 20" class="{% if errs.get('options') %}is-invalid{% endif %}"
+         {% if errs.get('options') %}aria-invalid="true" aria-describedby="{{ prefix }}-options-error"{% endif %}>
+  {% if errs.get('options') %}<p class="field-error" id="{{ prefix }}-options-error">{{ errs.get('options') }}</p>{% endif %}
+  <p class="field-help">Para Oxitetraciclina u otros productos con dosis fijas: escribe los valores separados por coma.</p>
+</div>
+
+<div class="field">
+  <label class="check-line" for="{{ prefix }}-active">
+    <input id="{{ prefix }}-active" name="is_active" type="checkbox" value="1"{% if f['is_active'] %} checked{% endif %}>
+    <span>Producto activo (muestra sugerencias de dosis al elegirlo)</span>
+  </label>
+</div>
+{% endmacro %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Catálogo y dosis</p>
+    <h1>Productos y fórmulas</h1>
+    <p class="lede">Edita los nombres canónicos, alias y fórmulas de tus productos. Las sugerencias de dosis se calculan automáticamente al pesaje y en las vacunaciones; el campo Dosis (ml) siempre queda editable.</p>
+  </div>
+</section>
+
+<div class="products-grid">
+  {% for p in products %}
+  {% set f = edit_form if edit_id == p.id else edit_forms[p.id] %}
+  {% set errs = edit_errors if edit_id == p.id else {} %}
+  <section class="card product-card{% if not p.is_active %} is-inactive{% endif %}" id="producto-{{ p.id }}">
+    <div class="product-card__head">
+      <div>
+        <p class="eyebrow">Producto</p>
+        <h2>{{ p.name }}</h2>
+      </div>
+      <span class="chip chip--{{ 'later' if p.is_active else 'neutral' }}">{{ 'Activo' if p.is_active else 'Desactivado' }}</span>
+    </div>
+    <p class="product-card__formula">{{ icon('syringe', 16) }} <span>{{ p.description }}</span></p>
+    {% if p.aliases %}
+    <p class="product-card__aliases">Alias: {{ p.aliases }}</p>
+    {% endif %}
+
+    {% if errs %}
+    <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los campos marcados antes de guardar.</div>
+    {% endif %}
+
+    <form class="form" method="post" action="{{ url_for('product_edit', product_id=p.id) }}">
+      {{ product_fields(f, errs, 'prod-' ~ p.id) }}
+      <div class="form-actions">
+        <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} Guardar cambios</button>
+      </div>
+    </form>
+    <form class="product-card__toggle" method="post" action="{{ url_for('product_toggle', product_id=p.id) }}">
+      <button class="btn btn--ghost btn--small" type="submit">
+        {{ icon('check-plain', 15) }} {{ 'Desactivar producto' if p.is_active else 'Activar producto' }}
+      </button>
+    </form>
+  </section>
+  {% else %}
+  <div class="card empty empty--compact">
+    <h3>Aún no hay productos en el catálogo</h3>
+    <p>Agrega el primero para empezar a calcular dosis sugeridas.</p>
+  </div>
+  {% endfor %}
+
+  <section class="card product-card product-card--new" id="nuevo-producto">
+    <div class="product-card__head">
+      <div>
+        <p class="eyebrow">Catálogo</p>
+        <h2>Agregar producto</h2>
+      </div>
+    </div>
+    <p class="product-card__formula">Los productos nuevos se guardan con su propio nombre; si no tienen fórmula, solo se sugiere su nombre.</p>
+    {% if new_errors %}
+    <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los campos marcados antes de guardar.</div>
+    {% endif %}
+    <form class="form" method="post" action="{{ url_for('product_new') }}">
+      {{ product_fields(new_form, new_errors, 'nuevo-prod') }}
+      <div class="form-actions">
+        <button class="btn btn--primary" type="submit">{{ icon('plus', 18) }} Agregar producto</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

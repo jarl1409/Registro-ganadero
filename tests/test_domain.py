@@ -8,6 +8,7 @@ from domain import (
     age_short,
     calculate_reminders,
     calculate_weight_metrics,
+    describe_product_formula,
     format_date,
     format_date_long,
     format_date_medium,
@@ -16,8 +17,13 @@ from domain import (
     normalize_search_text,
     parse_date,
     parse_kg,
+    parse_product_aliases,
+    product_formula_payload,
     reminder_counts,
+    resolve_product_name,
+    suggest_dose_ml,
     validate_animal_form,
+    validate_product_form,
     validate_vaccination_form,
     validate_weight_form,
 )
@@ -284,3 +290,137 @@ def test_animal_search_score_ranks_closest_and_ignores_accents():
     assert animal_search_score(jose, "jose este") > 0
     assert animal_search_score(jose, "%") == 0
     assert animal_search_score(jose, "") == 0
+
+
+def test_product_formulas_suggest_doses_with_integer_rounding():
+    delcinfox = {
+        "name": "Delcinfox",
+        "aliases": "Delcifox",
+        "formula_type": "linear",
+        "dose_ml": 1.0,
+        "per_kg": 40.0,
+        "options": "",
+        "rounding": "integer",
+    }
+    imidocarb = {
+        "name": "Imidocarb-LH",
+        "aliases": "Imidocarb, Imidocorb, Imidocor",
+        "formula_type": "linear",
+        "dose_ml": 2.5,
+        "per_kg": 100.0,
+        "options": "",
+        "rounding": "integer",
+    }
+    oxitetraciclina = {
+        "name": "Oxitetraciclina",
+        "aliases": "Oxitretraciclina",
+        "formula_type": "options",
+        "dose_ml": None,
+        "per_kg": None,
+        "options": "15, 20",
+        "rounding": "integer",
+    }
+
+    assert suggest_dose_ml(delcinfox, 129.5) == [3.0]
+    assert suggest_dose_ml(delcinfox, 190.5) == [5.0]
+    # 100 kg en Delcinfox da 2,5 ml y se redondea hacia arriba a ml enteros.
+    assert suggest_dose_ml(delcinfox, 100) == [3.0]
+    # Dosis mínima de 1 ml si hay peso positivo.
+    assert suggest_dose_ml(delcinfox, 10) == [1.0]
+    assert suggest_dose_ml(delcinfox, "") == []
+    assert suggest_dose_ml(delcinfox, 0) == []
+
+    assert suggest_dose_ml(imidocarb, 129.5) == [3.0]
+    assert suggest_dose_ml(imidocarb, 190.5) == [5.0]
+    assert suggest_dose_ml(oxitetraciclina, "") == [15.0, 20.0]
+    assert suggest_dose_ml(oxitetraciclina, 175) == [15.0, 20.0]
+
+    half = {**delcinfox, "rounding": "half"}
+    assert suggest_dose_ml(half, 90) == [2.5]
+    decimal = {**delcinfox, "rounding": "decimal"}
+    assert suggest_dose_ml(decimal, 129.5) == [3.2]
+
+    assert describe_product_formula(delcinfox) == "1 ml por cada 40 kg"
+    assert describe_product_formula(oxitetraciclina) == "Dosis fija: 15 ml / 20 ml"
+    payload = product_formula_payload(imidocarb)
+    assert payload["type"] == "linear"
+    assert payload["dose_ml"] == 2.5
+    assert payload["per_kg"] == 100.0
+    assert "imidocor" in payload["keys"]
+
+
+def test_product_aliases_resolve_and_free_text_is_preserved():
+    products = [
+        {"name": "Delcinfox", "aliases": "Delcifox"},
+        {"name": "Imidocarb-LH", "aliases": "Imidocarb, Imidocorb, Imidocor"},
+        {"name": "Oxitetraciclina", "aliases": "Oxitretraciclina"},
+    ]
+    assert resolve_product_name("delcifox", products) == "Delcinfox"
+    assert resolve_product_name(" DELCIFOX ", products) == "Delcinfox"
+    assert resolve_product_name("imidocorb", products) == "Imidocarb-LH"
+    assert resolve_product_name("Imidocárb", products) == "Imidocarb-LH"
+    assert resolve_product_name("Oxitretraciclina", products) == "Oxitetraciclina"
+    assert resolve_product_name("Ivermectina", products) == "Ivermectina"
+    assert resolve_product_name("Vacunación", products) == "Vacunación"
+    assert parse_product_aliases(" Delcifox, delcifox; Imidocor\n") == [
+        "Delcifox",
+        "Imidocor",
+    ]
+
+
+def test_validate_product_form_covers_formula_types_and_aliases():
+    data, errors = validate_product_form(
+        {
+            "name": "  Delcinfox ",
+            "aliases": "Delcifox, delcinfox, Delcifox",
+            "formula_type": "linear",
+            "dose_ml": "1",
+            "per_kg": "40",
+            "options": "",
+            "rounding": "integer",
+            "is_active": "1",
+        }
+    )
+    assert errors == {}
+    assert data["name"] == "Delcinfox"
+    assert data["aliases"] == "Delcifox"
+    assert data["dose_ml"] == 1.0
+    assert data["per_kg"] == 40.0
+    assert data["is_active"] is True
+
+    data, errors = validate_product_form(
+        {
+            "name": "Oxitetraciclina",
+            "aliases": "Oxitretraciclina",
+            "formula_type": "options",
+            "dose_ml": "",
+            "per_kg": "",
+            "options": "15, 20, 15",
+            "rounding": "integer",
+        }
+    )
+    assert errors == {}
+    assert data["options"] == "15, 20"
+    assert data["is_active"] is False
+
+    _, errors = validate_product_form(
+        {
+            "name": "",
+            "formula_type": "linear",
+            "dose_ml": "0",
+            "per_kg": "abc",
+        }
+    )
+    assert "name" in errors
+    assert "dose_ml" in errors
+    assert "per_kg" in errors
+
+    _, errors = validate_product_form(
+        {"name": "Vacunación", "formula_type": "none"}
+    )
+    assert "reservado" in errors["name"]
+
+    _, errors = validate_product_form(
+        {"name": "Producto X", "formula_type": "options", "options": "15, abc"}
+    )
+    assert "options" in errors

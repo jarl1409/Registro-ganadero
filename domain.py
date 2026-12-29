@@ -17,6 +17,14 @@ FILTROS_ESTADO = ("Activo", "Vendido", "Fallecido", "Todos")
 MAX_KG = 3000.0
 ALERT_WINDOW_DAYS = 30
 OPERADOR_POR_DEFECTO = "Sin identificar"
+PRODUCT_FORMULA_TYPES = ("none", "linear", "options")
+PRODUCT_ROUNDING = ("integer", "half", "decimal")
+PRODUCT_ROUNDING_LABELS = {
+    "integer": "a ml enteros",
+    "half": "a medio ml",
+    "decimal": "a un decimal",
+}
+PRODUCT_GENERIC_NAME = "Vacunación"
 
 MESES = (
     "enero",
@@ -479,6 +487,222 @@ def normalize_dose(value: object) -> str:
     if text and _DOSE_NUMERIC_RE.fullmatch(text):
         return clean_line(f"{text} ml", 80)
     return text
+
+
+def normalize_product_key(value: object) -> str:
+    """Clave flexible de producto: sin tildes, mayúsculas ni puntuación."""
+    text = unicodedata.normalize("NFKD", _text(value))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
+def parse_product_aliases(value: object) -> list[str]:
+    """Lista de alias escritos separados por coma, punto y coma o salto de línea."""
+    text = _text(value).replace("\r", "\n")
+    aliases: list[str] = []
+    seen: set[str] = set()
+    for part in re.split(r"[\n,;]+", text):
+        alias = clean_line(part, 120)
+        key = normalize_product_key(alias)
+        if not key or key == "vacunacion" or key in seen:
+            continue
+        seen.add(key)
+        aliases.append(alias)
+    return aliases
+
+
+def parse_product_options(value: object) -> tuple[list[float], bool]:
+    """Dosis fijas en ml. Devuelve (valores únicos, hubo_texto_inválido)."""
+    if isinstance(value, (list, tuple)):
+        parts = [str(item) for item in value]
+    else:
+        parts = re.split(r"[\n,;]+", _text(value))
+    options: list[float] = []
+    invalid = False
+    for part in parts:
+        text = clean_line(part, 30).replace(",", ".")
+        if not text:
+            continue
+        try:
+            number = float(text)
+        except ValueError:
+            invalid = True
+            continue
+        if not math.isfinite(number) or number <= 0 or number > 10000:
+            invalid = True
+            continue
+        number = round(number, 1)
+        if all(abs(number - existing) > 1e-9 for existing in options):
+            options.append(number)
+    return options, invalid
+
+
+def format_ml_number(value: object) -> str:
+    """Número de ml sin ceros de sobra y con coma decimal."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if not math.isfinite(number):
+        return ""
+    if abs(number - round(number)) < 1e-9:
+        return str(int(round(number)))
+    return format_number(number, 1)
+
+
+def format_dose_option(value: object) -> str:
+    number = format_ml_number(value)
+    return f"{number} ml" if number else ""
+
+
+def parse_product_formula_options(product: dict) -> list[float]:
+    options, _ = parse_product_options(product.get("options"))
+    return options
+
+
+def resolve_product_name(raw: object, products: list[dict]) -> str:
+    """Devuelve el nombre canónico si el texto coincide con un producto o alias."""
+    cleaned = clean_line(raw, 120)
+    key = normalize_product_key(cleaned)
+    if not key or key == "vacunacion":
+        return cleaned
+    for product in products:
+        name = clean_line(product.get("name"), 120)
+        if not name:
+            continue
+        keys = [normalize_product_key(name)]
+        keys.extend(
+            normalize_product_key(alias)
+            for alias in parse_product_aliases(product.get("aliases"))
+        )
+        if key in keys:
+            return name
+    return cleaned
+
+
+def product_formula_payload(product: dict) -> dict:
+    """Datos de fórmula para que el navegador calcule sugerencias de dosis."""
+    formula_type = product.get("formula_type") or "none"
+    keys = [normalize_product_key(product.get("name"))]
+    keys.extend(
+        normalize_product_key(alias)
+        for alias in parse_product_aliases(product.get("aliases"))
+    )
+    return {
+        "name": clean_line(product.get("name"), 120),
+        "keys": [key for key in keys if key],
+        "type": formula_type,
+        "dose_ml": product.get("dose_ml"),
+        "per_kg": product.get("per_kg"),
+        "options": parse_product_formula_options(product),
+        "rounding": product.get("rounding") or "integer",
+    }
+
+
+def suggest_dose_ml(product: dict, kg: object) -> list[float]:
+    """Sugerencias de dosis en ml para un producto y un peso (redondeo entero)."""
+    formula_type = product.get("formula_type") or "none"
+    if formula_type == "options":
+        return parse_product_formula_options(product)
+    if formula_type != "linear":
+        return []
+    try:
+        weight = float(kg)
+        dose_ml = float(product.get("dose_ml"))
+        per_kg = float(product.get("per_kg"))
+    except (TypeError, ValueError):
+        return []
+    if not all(math.isfinite(x) for x in (weight, dose_ml, per_kg)):
+        return []
+    if weight <= 0 or dose_ml <= 0 or per_kg <= 0:
+        return []
+    raw = weight * dose_ml / per_kg
+    rounding = product.get("rounding") or "integer"
+    if rounding == "half":
+        value = math.floor(raw * 2 + 0.5) / 2
+    elif rounding == "decimal":
+        value = math.floor(raw * 10 + 0.5) / 10
+    else:
+        value = float(math.floor(raw + 0.5))
+    if raw > 0 and value < 1:
+        value = 1.0
+    return [value]
+
+
+def describe_product_formula(product: dict) -> str:
+    formula_type = product.get("formula_type") or "none"
+    if formula_type == "linear":
+        dose = format_ml_number(product.get("dose_ml"))
+        per_kg = format_ml_number(product.get("per_kg"))
+        if dose and per_kg:
+            return f"{dose} ml por cada {per_kg} kg"
+        return "Fórmula proporcional incompleta"
+    if formula_type == "options":
+        options = parse_product_formula_options(product)
+        if options:
+            return "Dosis fija: " + " / ".join(format_dose_option(opt) for opt in options)
+        return "Dosis fija sin opciones"
+    return "Sin fórmula (solo texto libre)"
+
+
+def validate_product_form(form: dict) -> tuple[dict, dict]:
+    """Valida el formulario de un producto o medicamento del catálogo."""
+    formula_type = clean_line(form.get("formula_type"), 20) or "none"
+    rounding = clean_line(form.get("rounding"), 20) or "integer"
+    if formula_type not in PRODUCT_FORMULA_TYPES:
+        formula_type = "none"
+    if rounding not in PRODUCT_ROUNDING:
+        rounding = "integer"
+
+    name = clean_line(form.get("name"), 120)
+    own_key = normalize_product_key(name)
+    aliases = [
+        alias
+        for alias in parse_product_aliases(form.get("aliases"))
+        if normalize_product_key(alias) != own_key
+    ]
+    data = {
+        "name": name,
+        "aliases": ", ".join(aliases),
+        "formula_type": formula_type,
+        "dose_ml": None,
+        "per_kg": None,
+        "options": "",
+        "rounding": rounding,
+        "is_active": _is_checked(form.get("is_active")),
+    }
+    errors: dict[str, str] = {}
+
+    if not data["name"]:
+        errors["name"] = "El nombre del producto es obligatorio."
+    elif own_key == "vacunacion":
+        errors["name"] = "Ese nombre está reservado; usa el nombre real del producto."
+
+    if formula_type == "linear":
+        for field, label in (("dose_ml", "La dosis en ml"), ("per_kg", "Los kg")):
+            raw = clean_line(form.get(field), 20).replace(",", ".")
+            value = None
+            if raw:
+                try:
+                    value = float(raw)
+                except ValueError:
+                    value = None
+            if not raw:
+                errors[field] = f"{label} es obligatorio para fórmula proporcional."
+            elif value is None or not math.isfinite(value) or value <= 0:
+                errors[field] = f"{label} debe ser mayor que 0."
+            else:
+                data[field] = round(value, 4)
+    elif formula_type == "options":
+        options, invalid = parse_product_options(form.get("options"))
+        if invalid:
+            errors["options"] = "Escribe solo números positivos separados por coma (ej.: 15, 20)."
+        elif not options:
+            errors["options"] = "Agrega al menos una dosis fija en ml (ej.: 15, 20)."
+        else:
+            data["options"] = ", ".join(format_ml_number(option) for option in options)
+
+    return data, errors
 
 
 def _operator(value: object) -> str:

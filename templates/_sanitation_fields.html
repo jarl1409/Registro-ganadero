@@ -15,7 +15,7 @@
       <div class="sanitation-fields">
         <div class="sanitation-vaccines" data-san-vaccines>
           {% for vaccine in vaccine_rows %}
-          <div class="sanitation-vaccine" data-san-vaccine-row>
+          <div class="sanitation-vaccine" data-san-vaccine-row data-vaccine-block>
             <div class="sanitation-vaccine__head">
               <span class="sanitation-vaccine__title">Vacuna {{ loop.index }}</span>
               <button class="btn btn--ghost btn--small sanitation-remove" type="button" data-san-remove-vaccine hidden>{{ icon('trash', 15) }} Quitar</button>
@@ -24,7 +24,7 @@
               <label for="{{ san_prefix }}-vaccine-product-{{ loop.index }}">Producto o vacuna <span class="field-optional">opcional</span></label>
               <input id="{{ san_prefix }}-vaccine-product-{{ loop.index }}" name="san_vaccine_product" type="text"
                      value="{{ vaccine.product }}" maxlength="120" autocomplete="off"
-                     list="vacunas-existentes"
+                     list="vacunas-existentes" data-product-input
                      placeholder="{% if vaccine_suggestions %}Elige o escribe una vacuna{% else %}Ej.: Fiebre aftosa{% endif %}">
             </div>
             <div class="field">
@@ -36,11 +36,12 @@
               <p class="field-error" id="{{ san_prefix }}-vaccine-next-error-{{ loop.index }}" data-quick-error="san_vaccine_next_due"{% if not vaccine.next_due_error %} hidden{% endif %}>{{ san_error if vaccine.next_due_error else '' }}</p>
             </div>
             <div class="sanitation-subgrid">
-              <div class="field">
+              <div class="field" data-dose-field>
                 <label for="{{ san_prefix }}-vaccine-dose-{{ loop.index }}">Dosis (ml) <span class="field-optional">opcional</span></label>
                 <input id="{{ san_prefix }}-vaccine-dose-{{ loop.index }}" name="san_vaccine_dose" type="text"
                        value="{{ vaccine.dose }}" maxlength="80" autocomplete="off" inputmode="decimal"
-                       placeholder="Ej.: 2">
+                       placeholder="Ej.: 2" data-dose-input>
+                <div class="dose-suggestions" data-dose-suggestions hidden></div>
               </div>
               <div class="field">
                 <label for="{{ san_prefix }}-vaccine-lot-{{ loop.index }}">Lote <span class="field-optional">opcional</span></label>
@@ -54,7 +55,7 @@
         </div>
         <button class="btn btn--ghost btn--small sanitation-add" type="button" data-san-add-vaccine hidden>{{ icon('plus', 16) }} Agregar otra vacuna</button>
         <template data-san-vaccine-template>
-          <div class="sanitation-vaccine" data-san-vaccine-row>
+          <div class="sanitation-vaccine" data-san-vaccine-row data-vaccine-block>
             <div class="sanitation-vaccine__head">
               <span class="sanitation-vaccine__title">Vacuna __INDEX__</span>
               <button class="btn btn--ghost btn--small sanitation-remove" type="button" data-san-remove-vaccine>{{ icon('trash', 15) }} Quitar</button>
@@ -62,7 +63,7 @@
             <div class="field">
               <label for="{{ san_prefix }}-vaccine-product-__INDEX__">Producto o vacuna <span class="field-optional">opcional</span></label>
               <input id="{{ san_prefix }}-vaccine-product-__INDEX__" name="san_vaccine_product" type="text"
-                     maxlength="120" autocomplete="off" list="vacunas-existentes"
+                     maxlength="120" autocomplete="off" list="vacunas-existentes" data-product-input
                      placeholder="{% if vaccine_suggestions %}Elige o escribe una vacuna{% else %}Ej.: Fiebre aftosa{% endif %}">
             </div>
             <div class="field">
@@ -71,10 +72,11 @@
               <p class="field-error" id="{{ san_prefix }}-vaccine-next-error-__INDEX__" data-quick-error="san_vaccine_next_due" hidden></p>
             </div>
             <div class="sanitation-subgrid">
-              <div class="field">
+              <div class="field" data-dose-field>
                 <label for="{{ san_prefix }}-vaccine-dose-__INDEX__">Dosis (ml) <span class="field-optional">opcional</span></label>
                 <input id="{{ san_prefix }}-vaccine-dose-__INDEX__" name="san_vaccine_dose" type="text"
-                       maxlength="80" autocomplete="off" inputmode="decimal" placeholder="Ej.: 2">
+                       maxlength="80" autocomplete="off" inputmode="decimal" placeholder="Ej.: 2" data-dose-input>
+                <div class="dose-suggestions" data-dose-suggestions hidden></div>
               </div>
               <div class="field">
                 <label for="{{ san_prefix }}-vaccine-lot-__INDEX__">Lote <span class="field-optional">opcional</span></label>

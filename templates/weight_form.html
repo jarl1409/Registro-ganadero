@@ -40,7 +40,7 @@
       <div class="field">
         <label for="edit-peso-kg">Peso (kg) <span class="req" aria-hidden="true">*</span></label>
         <input id="edit-peso-kg" name="kg" type="number" inputmode="decimal" step="0.01" min="0.1" max="3000"
-               value="{{ form.kg }}" required class="{% if errors.kg %}is-invalid{% endif %}"
+               value="{{ form.kg }}" required class="{% if errors.kg %}is-invalid{% endif %}" data-dose-weight-input
                {% if errors.kg %}aria-invalid="true" aria-describedby="edit-peso-kg-error"{% endif %}>
         {% if errors.kg %}<p class="field-error" id="edit-peso-kg-error">{{ errors.kg }}</p>{% endif %}
       </div>

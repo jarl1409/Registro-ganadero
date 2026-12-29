@@ -388,6 +388,269 @@
     }
   }
 
+  function readProductCatalog() {
+    var node = document.getElementById("catalogo-productos");
+    if (!node) {
+      return [];
+    }
+    var raw = node.getAttribute("data-catalogo") || "";
+    if (!raw) {
+      return [];
+    }
+    try {
+      var parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function normalizeProductKey(value) {
+    var text = (value || "").toString().toLowerCase();
+    if (text.normalize) {
+      text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    }
+    return text.replace(/[^a-z0-9]+/g, "");
+  }
+
+  function findCatalogProduct(value, catalog) {
+    var key = normalizeProductKey(value);
+    if (!key || key === "vacunacion") {
+      return null;
+    }
+    for (var i = 0; i < catalog.length; i += 1) {
+      var product = catalog[i];
+      var keys = product.keys && product.keys.length
+        ? product.keys
+        : [normalizeProductKey(product.name)];
+      if (keys.indexOf(key) !== -1) {
+        return product;
+      }
+    }
+    return null;
+  }
+
+  function parseDoseWeight(raw) {
+    if (raw === null || raw === undefined) {
+      return NaN;
+    }
+    var text = String(raw).trim().replace(",", ".");
+    if (!text) {
+      return NaN;
+    }
+    var number = Number(text);
+    return isFinite(number) && number > 0 ? number : NaN;
+  }
+
+  function roundDoseValue(raw, rounding) {
+    if (rounding === "half") {
+      return Math.floor(raw * 2 + 0.5) / 2;
+    }
+    if (rounding === "decimal") {
+      return Math.floor(raw * 10 + 0.5) / 10;
+    }
+    return Math.floor(raw + 0.5);
+  }
+
+  function formatMlNumber(value) {
+    var rounded = Math.round(value * 10) / 10;
+    if (Math.abs(rounded - Math.round(rounded)) < 1e-9) {
+      return String(Math.round(rounded));
+    }
+    return String(rounded).replace(".", ",");
+  }
+
+  function formatWeight(value) {
+    var rounded = Math.round(value * 10) / 10;
+    return String(rounded).replace(".", ",");
+  }
+
+  function weightForProductBlock(block) {
+    var fixed = block.getAttribute("data-dose-weight");
+    if (fixed && String(fixed).trim() !== "") {
+      return parseDoseWeight(fixed);
+    }
+    var form = block.closest("form");
+    if (!form) {
+      return NaN;
+    }
+    var input =
+      form.querySelector("[data-dose-weight-input]") ||
+      form.querySelector('input[name="kg"]');
+    return input ? parseDoseWeight(input.value) : NaN;
+  }
+
+  function setupDoseSuggestions() {
+    var catalog = readProductCatalog();
+    if (!catalog.length) {
+      return;
+    }
+
+    function refresh(input) {
+      if (!input || !input.matches("[data-product-input]")) {
+        return;
+      }
+      var block = input.closest("[data-vaccine-block]") || input.closest("form");
+      if (!block) {
+        return;
+      }
+      var doseInput = block.querySelector("[data-dose-input]");
+      if (!doseInput) {
+        return;
+      }
+      var field = doseInput.closest("[data-dose-field]") || doseInput.parentElement;
+      if (!field) {
+        return;
+      }
+      var box = field.querySelector("[data-dose-suggestions]");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "dose-suggestions";
+        box.setAttribute("data-dose-suggestions", "");
+        box.hidden = true;
+        field.appendChild(box);
+      }
+      box.innerHTML = "";
+      var product = findCatalogProduct(input.value, catalog);
+      if (!product) {
+        box.hidden = true;
+        return;
+      }
+
+      var values = [];
+      var hint = "";
+      if (product.type === "options") {
+        values = (product.options || []).slice();
+        if (!values.length) {
+          box.hidden = true;
+          return;
+        }
+        hint = "Dosis fija:";
+      } else if (product.type === "linear") {
+        var weight = weightForProductBlock(block);
+        if (!isFinite(weight)) {
+          var form = block.closest("form");
+          var weightInput = form
+            ? form.querySelector("[data-dose-weight-input], input[name='kg']")
+            : null;
+          box.innerHTML =
+            '<span class="dose-suggestions__hint">' +
+            (weightInput
+              ? "Escribe el peso para sugerir la dosis."
+              : "Sin peso registrado para sugerir la dosis.") +
+            "</span>";
+          box.hidden = false;
+          return;
+        }
+        var doseMl = Number(product.dose_ml);
+        var perKg = Number(product.per_kg);
+        var raw = (weight * doseMl) / perKg;
+        if (!isFinite(raw) || raw <= 0 || !isFinite(perKg) || perKg <= 0) {
+          box.hidden = true;
+          return;
+        }
+        var value = roundDoseValue(raw, product.rounding || "integer");
+        if (raw > 0 && value < 1) {
+          value = 1;
+        }
+        values = [value];
+        hint = "Sugerida para " + formatWeight(weight) + " kg:";
+      } else {
+        box.hidden = true;
+        return;
+      }
+
+      var hintNode = document.createElement("span");
+      hintNode.className = "dose-suggestions__hint";
+      hintNode.textContent = hint;
+      box.appendChild(hintNode);
+      var current = parseDoseWeight(String(doseInput.value || "").replace(/\s*ml\s*$/i, ""));
+      for (var i = 0; i < values.length; i += 1) {
+        (function (dose) {
+          var button = document.createElement("button");
+          button.type = "button";
+          button.className = "dose-chip";
+          button.setAttribute("data-dose-chip", formatMlNumber(dose));
+          button.textContent = formatMlNumber(dose) + " ml";
+          if (isFinite(current) && Math.abs(current - dose) < 1e-9) {
+            button.classList.add("is-selected");
+          }
+          button.addEventListener("click", function () {
+            doseInput.value = formatMlNumber(dose);
+            doseInput.focus();
+            if (typeof window.Event === "function") {
+              doseInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+            }
+            var chips = box.querySelectorAll("[data-dose-chip]");
+            for (var c = 0; c < chips.length; c += 1) {
+              chips[c].classList.toggle(
+                "is-selected",
+                chips[c].getAttribute("data-dose-chip") === formatMlNumber(dose)
+              );
+            }
+          });
+          box.appendChild(button);
+        })(values[i]);
+      }
+      box.hidden = false;
+    }
+
+    function refreshForm(input) {
+      var form = input.closest("form");
+      if (!form) {
+        return;
+      }
+      var products = form.querySelectorAll("[data-product-input]");
+      for (var i = 0; i < products.length; i += 1) {
+        refresh(products[i]);
+      }
+    }
+
+    document.addEventListener("input", function (event) {
+      var target = event.target;
+      if (!target || !target.matches) {
+        return;
+      }
+      if (target.matches("[data-product-input]")) {
+        refresh(target);
+      } else if (
+        target.matches("[data-dose-weight-input]") ||
+        target.matches('input[name="kg"]')
+      ) {
+        refreshForm(target);
+      }
+    });
+
+    document.addEventListener("change", function (event) {
+      var target = event.target;
+      if (!target || !target.matches) {
+        return;
+      }
+      if (target.matches("[data-product-input]")) {
+        var product = findCatalogProduct(target.value, catalog);
+        if (product && target.value.trim() !== product.name) {
+          target.value = product.name;
+        }
+        /* Diferido para no reemplazar el chip justo cuando se toca. */
+        window.setTimeout(function () {
+          refresh(target);
+        }, 0);
+      } else if (
+        target.matches("[data-dose-weight-input]") ||
+        target.matches('input[name="kg"]')
+      ) {
+        window.setTimeout(function () {
+          refreshForm(target);
+        }, 0);
+      }
+    });
+
+    var inputs = document.querySelectorAll("[data-product-input]");
+    for (var i = 0; i < inputs.length; i += 1) {
+      refresh(inputs[i]);
+    }
+  }
+
   function setupQuickSubmit() {
     var form = document.querySelector("[data-quick-form]");
     if (!form || !window.fetch || !window.FormData || !window.DOMParser) {
@@ -1224,6 +1487,7 @@
     setupQuickDate();
     setupQuickOperator();
     setupSanitation();
+    setupDoseSuggestions();
     setupQuickSubmit();
     setupNotices();
     setupConfirmations();

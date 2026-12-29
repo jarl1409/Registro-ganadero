@@ -3617,6 +3617,118 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   background: #1e9aa8;
 }
 
+/* Sugerencias de dosis y catálogo de productos */
+.dose-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.dose-suggestions[hidden] {
+  display: none;
+}
+
+.dose-suggestions__hint {
+  color: var(--muted);
+  font-size: 0.73rem;
+  line-height: 1.35;
+}
+
+.dose-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 7px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--aqua-mist);
+  color: var(--aqua-dark);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.dose-chip:hover {
+  background: var(--aqua-soft);
+  border-color: var(--aqua);
+}
+
+.dose-chip.is-selected {
+  background: var(--aqua);
+  border-color: var(--aqua);
+  color: #fbfdfd;
+}
+
+.products-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.product-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 22px 24px;
+}
+
+.product-card.is-inactive {
+  opacity: 0.78;
+}
+
+.product-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.product-card__head h2 {
+  margin: 2px 0 0;
+  font-family: var(--font-serif);
+  font-size: 1.35rem;
+  line-height: 1.15;
+}
+
+.product-card__formula {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.product-card__aliases {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.product-card .form {
+  display: grid;
+  gap: 12px;
+}
+
+.product-card__toggle {
+  margin-top: 2px;
+}
+
+@media (max-width: 820px) {
+  .products-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* --------------------------------------------------------------------------
    Adaptación a pantallas
    -------------------------------------------------------------------------- */

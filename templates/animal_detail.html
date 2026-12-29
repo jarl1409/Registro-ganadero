@@ -322,7 +322,7 @@
           <div class="field">
             <label for="peso-kg">Peso (kg) <span class="req" aria-hidden="true">*</span></label>
             <input id="peso-kg" name="kg" type="number" inputmode="decimal" step="0.01" min="0.1" max="3000"
-                   value="{{ weight_form.kg }}" placeholder="Ej.: 452.5" required
+                   value="{{ weight_form.kg }}" placeholder="Ej.: 452.5" required data-dose-weight-input
                    class="{% if weight_errors.kg %}is-invalid{% endif %}"
                    {% if weight_errors.kg %}aria-invalid="true" aria-describedby="peso-kg-error"{% endif %}>
             {% if weight_errors.kg %}<p class="field-error" id="peso-kg-error">{{ weight_errors.kg }}</p>{% endif %}
@@ -448,7 +448,7 @@
       {% if vaccination_errors %}
       <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los datos de la vacunación.</div>
       {% endif %}
-      <form class="form" method="post" action="{{ url_for('vaccination_create', animal_id=animal.id) }}" id="form-vacuna">
+      <form class="form" method="post" action="{{ url_for('vaccination_create', animal_id=animal.id) }}" id="form-vacuna" data-vaccine-block data-dose-weight="{{ dose_weight_kg }}">
         <div class="form-grid">
           <div class="field">
             <label for="vacuna-date">Fecha de aplicación <span class="req" aria-hidden="true">*</span></label>
@@ -468,18 +468,19 @@
         <div class="field">
           <label for="vacuna-product">Producto o vacuna <span class="req" aria-hidden="true">*</span></label>
           <input id="vacuna-product" name="product" type="text" value="{{ vaccination_form.product }}" maxlength="120" required
-                 autocomplete="off" list="vacunas-existentes"
+                 autocomplete="off" list="vacunas-existentes" data-product-input
                  placeholder="{% if vaccine_suggestions %}Elige o escribe una vacuna{% else %}Ej.: Fiebre aftosa{% endif %}" class="{% if vaccination_errors.product %}is-invalid{% endif %}"
                  {% if vaccination_errors.product %}aria-invalid="true" aria-describedby="vacuna-product-error"{% endif %}>
           {% if vaccination_errors.product %}<p class="field-error" id="vacuna-product-error">{{ vaccination_errors.product }}</p>{% endif %}
           {% if vaccine_suggestions %}<p class="field-help">Elige una vacuna registrada o escribe una nueva.</p>{% endif %}
         </div>
         <div class="form-grid">
-          <div class="field">
+          <div class="field" data-dose-field>
             <label for="vacuna-dose">Dosis (ml) <span class="field-optional">opcional</span></label>
             <input id="vacuna-dose" name="dose" type="text" value="{{ vaccination_form.dose }}" maxlength="80"
-                   autocomplete="off" inputmode="decimal" placeholder="Ej.: 2" class="{% if vaccination_errors.dose %}is-invalid{% endif %}">
+                   autocomplete="off" inputmode="decimal" placeholder="Ej.: 2" class="{% if vaccination_errors.dose %}is-invalid{% endif %}" data-dose-input>
             {% if vaccination_errors.dose %}<p class="field-error">{{ vaccination_errors.dose }}</p>{% endif %}
+            <div class="dose-suggestions" data-dose-suggestions hidden></div>
           </div>
           <div class="field">
             <label for="vacuna-lot">Lote de vacuna <span class="field-optional">opcional</span></label>

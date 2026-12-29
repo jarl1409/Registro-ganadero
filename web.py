@@ -34,6 +34,9 @@ NOTICES_OK = {
     "vacunacion_creada": "Vacunación registrada.",
     "vacunacion_actualizada": "Vacunación actualizada.",
     "vacunacion_eliminada": "Vacunación eliminada.",
+    "producto_creado": "Producto agregado al catálogo.",
+    "producto_actualizado": "Producto y fórmula actualizados.",
+    "producto_estado": "Estado del producto actualizado.",
 }
 
 NOTICES_ERROR = {
@@ -145,8 +148,132 @@ def _weight_vaccinations(conn, weight_id: int) -> list:
     )
 
 
+def _catalog_products(conn) -> list[dict]:
+    """Todos los productos del catálogo, incluidos los desactivados."""
+    return db.fetch_all(
+        conn,
+        "SELECT * FROM products ORDER BY name COLLATE NOCASE ASC",
+    )
+
+
+def _products_with_description(conn) -> list[dict]:
+    rows = _catalog_products(conn)
+    for row in rows:
+        row["description"] = domain.describe_product_formula(row)
+    return rows
+
+
+def _product_catalog_payload(conn) -> list[dict]:
+    """Catálogo activo en formato JSON para calcular dosis sugeridas."""
+    return [
+        domain.product_formula_payload(product)
+        for product in _catalog_products(conn)
+        if product.get("is_active")
+    ]
+
+
+def _product_form_defaults() -> dict:
+    return {
+        "name": "",
+        "aliases": "",
+        "formula_type": "none",
+        "dose_ml": "",
+        "per_kg": "",
+        "options": "",
+        "rounding": "integer",
+        "is_active": True,
+    }
+
+
+def _product_form_from_row(row: dict) -> dict:
+    return {
+        "name": row.get("name") or "",
+        "aliases": row.get("aliases") or "",
+        "formula_type": row.get("formula_type") or "none",
+        "dose_ml": domain.format_ml_number(row.get("dose_ml")),
+        "per_kg": domain.format_ml_number(row.get("per_kg")),
+        "options": row.get("options") or "",
+        "rounding": row.get("rounding") or "integer",
+        "is_active": bool(row.get("is_active")),
+    }
+
+
+def _product_form_conflicts(
+    data: dict, products: list[dict], current_id: int | None = None
+) -> dict:
+    """Evita nombres canónicos o alias repetidos entre productos."""
+    errors: dict[str, str] = {}
+    name_key = domain.normalize_product_key(data.get("name"))
+    aliases = domain.parse_product_aliases(data.get("aliases"))
+    alias_keys = {domain.normalize_product_key(alias): alias for alias in aliases}
+    for product in products:
+        if current_id is not None and product.get("id") == current_id:
+            continue
+        other_keys = {
+            domain.normalize_product_key(product.get("name")): product.get("name")
+        }
+        for alias in domain.parse_product_aliases(product.get("aliases")):
+            other_keys.setdefault(domain.normalize_product_key(alias), alias)
+        if name_key:
+            if domain.normalize_product_key(product.get("name")) == name_key:
+                errors.setdefault(
+                    "name", f"Ya existe un producto llamado «{product.get('name')}»."
+                )
+            elif name_key in other_keys:
+                errors.setdefault(
+                    "name",
+                    f"«{data.get('name')}» ya es un alias de «{product.get('name')}».",
+                )
+        for key, alias in alias_keys.items():
+            if key in other_keys:
+                errors.setdefault(
+                    "aliases",
+                    f"El alias «{alias}» ya pertenece a «{product.get('name')}».",
+                )
+    return errors
+
+
+def _canonicalize_stored_products(conn, timestamp: str) -> None:
+    """Aplica alias y nombres canónicos a vacunaciones y resúmenes guardados."""
+    products = _catalog_products(conn)
+    for table, column in (
+        ("vaccinations", "product"),
+        ("weight_sanitation", "vaccine_product"),
+    ):
+        rows = db.fetch_all(
+            conn,
+            f"SELECT DISTINCT {column} AS value FROM {table} WHERE TRIM({column}) <> ''",
+        )
+        for row in rows:
+            raw = row.get("value")
+            canonical = domain.resolve_product_name(raw, products)
+            if canonical and canonical != raw:
+                db.execute_write(
+                    conn,
+                    f"UPDATE {table} SET {column} = ?, updated_at = ? WHERE {column} = ?",
+                    (canonical, timestamp, raw),
+                )
+
+
+def _canonicalize_sanitation(conn, sanitation: dict) -> dict:
+    products = _catalog_products(conn)
+    for vaccine in sanitation.get("vaccines") or []:
+        product = vaccine.get("product")
+        if product:
+            vaccine["product"] = domain.resolve_product_name(product, products)
+    return sanitation
+
+
+def _canonicalize_vaccination(conn, data: dict) -> dict:
+    if data.get("product"):
+        data["product"] = domain.resolve_product_name(
+            data["product"], _catalog_products(conn)
+        )
+    return data
+
+
 def _vaccine_suggestions(conn) -> list[str]:
-    """Vacunas ya registradas, únicas y sin el nombre genérico «Vacunación»."""
+    """Vacunas registradas y catálogo activo, únicos y sin «Vacunación»."""
     rows = db.fetch_all(
         conn,
         """
@@ -155,12 +282,27 @@ def _vaccine_suggestions(conn) -> list[str]:
         ORDER BY updated_at DESC, id DESC
         """,
     )
+    catalog = _catalog_products(conn)
+    inactive_keys = {
+        domain.normalize_product_key(product.get("name"))
+        for product in catalog
+        if not product.get("is_active")
+    }
     seen: set[str] = set()
     names: list[str] = []
     for row in rows:
-        name = domain.clean_line(row.get("product"), 120)
-        key = domain.normalize_search_text(name)
-        if not key or key == "vacunacion" or key in seen:
+        name = domain.resolve_product_name(row.get("product"), catalog)
+        key = domain.normalize_product_key(name)
+        if not key or key == "vacunacion" or key in inactive_keys or key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+    for product in catalog:
+        if not product.get("is_active"):
+            continue
+        name = domain.clean_line(product.get("name"), 120)
+        key = domain.normalize_product_key(name)
+        if not key or key in seen:
             continue
         seen.add(key)
         names.append(name)
@@ -530,6 +672,8 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
         "vaccination_form": _default_vaccination_form(),
         "vaccination_errors": {},
         "vaccine_suggestions": _vaccine_suggestions(conn),
+        "product_catalog": _product_catalog_payload(conn),
+        "dose_weight_kg": metrics["last"]["kg"] if metrics["last"] else "",
     }
     context.update(overrides)
     return context
@@ -568,6 +712,7 @@ def _quick_weight_context(
         "pending_animals": pending_animals,
         "sanitation_form": sanitation_form or _default_sanitation_form(),
         "vaccine_suggestions": _vaccine_suggestions(conn),
+        "product_catalog": _product_catalog_payload(conn),
     }
 
 
@@ -582,6 +727,7 @@ def _store_new_weight(
     sanitation, san_errors = domain.validate_sanitation_form(
         form, weight_date=weight_date
     )
+    sanitation = _canonicalize_sanitation(conn, sanitation)
     errors.update(san_errors)
     photo = None
     if not errors:
@@ -1288,6 +1434,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         )
 
         suggestions = _vaccine_suggestions(conn)
+        catalog = _product_catalog_payload(conn)
 
         if request.method == "GET":
             form = {
@@ -1307,6 +1454,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     existing_sanitation, _weight_vaccinations(conn, weight_id)
                 ),
                 vaccine_suggestions=suggestions,
+                product_catalog=catalog,
                 errors={},
             )
 
@@ -1317,6 +1465,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         sanitation, san_errors = domain.validate_sanitation_form(
             request.form, weight_date=weight_date
         )
+        sanitation = _canonicalize_sanitation(conn, sanitation)
         errors.update(san_errors)
         photo = None
         if not errors:
@@ -1343,6 +1492,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     form={**data, "photo_url": weight.get("photo_url") or ""},
                     sanitation_form=sanitation,
                     vaccine_suggestions=suggestions,
+                    product_catalog=catalog,
                     errors=errors,
                 ),
                 422,
@@ -1372,6 +1522,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     form={**data, "photo_url": old_photo},
                     sanitation_form=sanitation,
                     vaccine_suggestions=suggestions,
+                    product_catalog=catalog,
                     errors=errors,
                 ),
                 422,
@@ -1412,6 +1563,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     form={**data, "photo_url": old_photo},
                     sanitation_form=sanitation,
                     vaccine_suggestions=suggestions,
+                    product_catalog=catalog,
                     errors=errors,
                 ),
                 422,
@@ -1474,6 +1626,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         conn = _request_db()
         animal = _animal_or_404(conn, animal_id)
         data, errors = domain.validate_vaccination_form(request.form)
+        data = _canonicalize_vaccination(conn, data)
         if not errors:
             timestamp = domain.now_iso()
             db.execute_write(
@@ -1518,6 +1671,18 @@ def create_app(test_config: dict | None = None) -> Flask:
         }
 
         suggestions = _vaccine_suggestions(conn)
+        catalog = _product_catalog_payload(conn)
+        latest_weight = db.fetch_one(
+            conn,
+            """
+            SELECT kg FROM weights
+            WHERE animal_id = ?
+            ORDER BY date DESC, id DESC
+            LIMIT 1
+            """,
+            (vaccination["animal_id"],),
+        )
+        dose_weight_kg = latest_weight["kg"] if latest_weight else ""
         if request.method == "GET":
             form = {
                 "date": vaccination["date"],
@@ -1536,9 +1701,12 @@ def create_app(test_config: dict | None = None) -> Flask:
                 form=form,
                 errors={},
                 vaccine_suggestions=suggestions,
+                product_catalog=catalog,
+                dose_weight_kg=dose_weight_kg,
             )
 
         data, errors = domain.validate_vaccination_form(request.form)
+        data = _canonicalize_vaccination(conn, data)
         if errors:
             vaccination_view = {**vaccination, **data, "id": vaccination_id}
             return (
@@ -1550,6 +1718,8 @@ def create_app(test_config: dict | None = None) -> Flask:
                     form=data,
                     errors=errors,
                     vaccine_suggestions=suggestions,
+                    product_catalog=catalog,
+                    dose_weight_kg=dose_weight_kg,
                 ),
                 422,
             )
@@ -1667,6 +1837,131 @@ def create_app(test_config: dict | None = None) -> Flask:
             )
             + "#sanidad"
         )
+
+    # ------------------------------------------------------------------
+    # Productos y fórmulas
+    # ------------------------------------------------------------------
+
+    def _products_page(conn, **overrides):
+        products = _products_with_description(conn)
+        context = {
+            "active": "productos",
+            "products": products,
+            "edit_forms": {
+                product["id"]: _product_form_from_row(product)
+                for product in products
+            },
+            "new_form": _product_form_defaults(),
+            "new_errors": {},
+            "edit_id": None,
+            "edit_form": None,
+            "edit_errors": {},
+        }
+        context.update(overrides)
+        return render_template("products.html", **context)
+
+    @app.get("/productos")
+    def products():
+        conn = _request_db()
+        return _products_page(conn)
+
+    @app.route("/productos/nuevo", methods=["GET", "POST"])
+    def product_new():
+        if request.method == "GET":
+            return redirect(url_for("products") + "#nuevo-producto")
+        conn = _request_db()
+        data, errors = domain.validate_product_form(request.form)
+        errors.update(_product_form_conflicts(data, _catalog_products(conn)))
+        if errors:
+            return _products_page(conn, new_form=data, new_errors=errors), 422
+        timestamp = domain.now_iso()
+        db.execute_write(
+            conn,
+            """
+            INSERT INTO products
+                (name, aliases, formula_type, dose_ml, per_kg, options, rounding,
+                 is_active, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                data["name"],
+                data["aliases"],
+                data["formula_type"],
+                data["dose_ml"],
+                data["per_kg"],
+                data["options"],
+                data["rounding"],
+                int(data["is_active"]),
+                timestamp,
+                timestamp,
+            ),
+        )
+        return redirect(url_for("products", ok="producto_creado"))
+
+    @app.post("/productos/<int:product_id>/editar")
+    def product_edit(product_id: int):
+        conn = _request_db()
+        product = db.fetch_one(conn, "SELECT * FROM products WHERE id = ?", (product_id,))
+        if product is None:
+            abort(404)
+        data, errors = domain.validate_product_form(request.form)
+        errors.update(
+            _product_form_conflicts(data, _catalog_products(conn), product_id)
+        )
+        if errors:
+            return (
+                _products_page(
+                    conn, edit_id=product_id, edit_form=data, edit_errors=errors
+                ),
+                422,
+            )
+        timestamp = domain.now_iso()
+        db.execute_write(
+            conn,
+            """
+            UPDATE products
+            SET name = ?, aliases = ?, formula_type = ?, dose_ml = ?, per_kg = ?,
+                options = ?, rounding = ?, is_active = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                data["name"],
+                data["aliases"],
+                data["formula_type"],
+                data["dose_ml"],
+                data["per_kg"],
+                data["options"],
+                data["rounding"],
+                int(data["is_active"]),
+                timestamp,
+                product_id,
+            ),
+        )
+        if product.get("name") != data["name"]:
+            for table, column in (
+                ("vaccinations", "product"),
+                ("weight_sanitation", "vaccine_product"),
+            ):
+                db.execute_write(
+                    conn,
+                    f"UPDATE {table} SET {column} = ?, updated_at = ? WHERE {column} = ?",
+                    (data["name"], timestamp, product.get("name")),
+                )
+        _canonicalize_stored_products(conn, timestamp)
+        return redirect(url_for("products", ok="producto_actualizado"))
+
+    @app.post("/productos/<int:product_id>/estado")
+    def product_toggle(product_id: int):
+        conn = _request_db()
+        product = db.fetch_one(conn, "SELECT * FROM products WHERE id = ?", (product_id,))
+        if product is None:
+            abort(404)
+        db.execute_write(
+            conn,
+            "UPDATE products SET is_active = ?, updated_at = ? WHERE id = ?",
+            (0 if product.get("is_active") else 1, domain.now_iso(), product_id),
+        )
+        return redirect(url_for("products", ok="producto_estado"))
 
     # ------------------------------------------------------------------
     # Datos, exportaciones y salud
