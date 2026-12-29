@@ -983,6 +983,17 @@ def create_app(test_config: dict | None = None) -> Flask:
             WHERE a.is_deleted = 0
             """,
         )["n"]
+        herd_weights = db.fetch_all(
+            conn,
+            """
+            SELECT w.animal_id, w.id, w.date, w.kg
+            FROM weights w
+            JOIN animals a ON a.id = w.animal_id
+            WHERE a.is_deleted = 0 AND a.status = 'Activo'
+            ORDER BY w.animal_id ASC, w.date ASC, w.id ASC
+            """,
+        )
+        herd_summary = domain.calculate_herd_weight_summary(herd_weights)
 
         alert_rows = db.fetch_all(
             conn,
@@ -1075,6 +1086,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             alerts=alerts,
             alert_counts=counts,
             activity=activity,
+            herd_summary=herd_summary,
         )
 
     # ------------------------------------------------------------------

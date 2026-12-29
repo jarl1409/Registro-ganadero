@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from domain import (
     age_info,
     animal_ear_tag_sort_key,
     animal_search_score,
     age_short,
+    calculate_herd_weight_summary,
     calculate_reminders,
     calculate_weight_metrics,
     describe_product_formula,
@@ -438,3 +441,45 @@ def test_animal_ear_tag_natural_sort_order():
         "A-2",
         "A-10",
     ]
+
+
+def test_herd_weight_summary_uses_first_and_last_weight_per_animal():
+    weights = [
+        {"id": 1, "animal_id": 1, "date": "2026-08-26", "kg": 117.0},
+        {"id": 5, "animal_id": 1, "date": "2026-12-28", "kg": 197.0},
+        {"id": 2, "animal_id": 2, "date": "2026-05-19", "kg": 134.0},
+        {"id": 6, "animal_id": 2, "date": "2026-12-20", "kg": 150.0},
+        {"id": 7, "animal_id": 2, "date": "2026-12-28", "kg": 147.0},
+        # Un pesaje antiguo con id menor no debe ganarle a una fecha más reciente.
+        {"id": 9, "animal_id": 3, "date": "2026-12-28", "kg": 200.0},
+        {"id": 8, "animal_id": 3, "date": "2026-06-01", "kg": 120.0},
+    ]
+    summary = calculate_herd_weight_summary(weights)
+    assert summary["count"] == 3
+    assert summary["initial_kg"] == 371.0
+    assert summary["current_kg"] == 544.0
+    assert summary["gain_kg"] == 173.0
+    assert summary["average_current_kg"] == pytest.approx(544.0 / 3)
+    assert summary["average_gain_kg"] == pytest.approx(173.0 / 3)
+    assert summary["gain_percent"] == pytest.approx(173.0 / 371.0 * 100)
+
+    empty = calculate_herd_weight_summary([])
+    assert empty == {
+        "count": 0,
+        "initial_kg": None,
+        "current_kg": None,
+        "gain_kg": None,
+        "gain_percent": None,
+        "average_current_kg": None,
+        "average_gain_kg": None,
+    }
+
+    single = calculate_herd_weight_summary(
+        [{"id": 1, "animal_id": 1, "date": "2026-08-26", "kg": 117.0}]
+    )
+    assert single["count"] == 1
+    assert single["initial_kg"] == 117.0
+    assert single["current_kg"] == 117.0
+    assert single["gain_kg"] == 0.0
+    assert single["gain_percent"] == 0.0
+    assert single["average_gain_kg"] == 0.0

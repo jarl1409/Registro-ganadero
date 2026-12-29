@@ -65,6 +65,47 @@
   </article>
 </section>
 
+{% if herd_summary and herd_summary.count %}
+<section class="card herd-card" aria-labelledby="titulo-peso-hato">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Peso del hato</p>
+      <h2 id="titulo-peso-hato">Kilos y ganancia</h2>
+      <p class="card-sub">Calculado con el primer y el último pesaje de cada animal activo.</p>
+    </div>
+    <span class="stat-card__icon stat-card__icon--aqua" aria-hidden="true">{{ icon('weight', 20) }}</span>
+  </div>
+  <dl class="herd-metrics">
+    <div class="herd-metric">
+      <dt class="herd-metric__label">Kilos actuales</dt>
+      <dd class="herd-metric__value">{{ herd_summary.current_kg|num(1) }}<span class="herd-metric__unit">kg</span></dd>
+      <p class="herd-metric__foot">{{ herd_summary.count }} animales activos con pesaje</p>
+    </div>
+    <div class="herd-metric">
+      <dt class="herd-metric__label">Peso inicial</dt>
+      <dd class="herd-metric__value">{{ herd_summary.initial_kg|num(1) }}<span class="herd-metric__unit">kg</span></dd>
+      <p class="herd-metric__foot">Primer pesaje de cada animal</p>
+    </div>
+    <div class="herd-metric herd-metric--highlight">
+      <dt class="herd-metric__label">Ganancia total</dt>
+      <dd class="herd-metric__value">{{ herd_summary.gain_kg|signo(1) }}<span class="herd-metric__unit">kg</span></dd>
+      <p class="herd-metric__foot">
+        {% if herd_summary.gain_percent is not none %}
+          {{ herd_summary.gain_percent|signo(1) }} % frente al peso inicial
+        {% else %}
+          Sin variación frente al peso inicial
+        {% endif %}
+      </p>
+    </div>
+    <div class="herd-metric">
+      <dt class="herd-metric__label">Promedio por animal</dt>
+      <dd class="herd-metric__value">{{ herd_summary.average_current_kg|num(1) }}<span class="herd-metric__unit">kg</span></dd>
+      <p class="herd-metric__foot">Ganancia media: {{ herd_summary.average_gain_kg|signo(1) }} kg/animal</p>
+    </div>
+  </dl>
+</section>
+{% endif %}
+
 {% if stats.total_animals == 0 %}
 <section class="card onboarding">
   <div class="onboarding__art" aria-hidden="true">{{ icon('cow', 48) }}</div>

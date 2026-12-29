@@ -781,6 +781,80 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   line-height: 1.4;
 }
 
+.herd-card {
+  margin-bottom: 22px;
+  padding: 21px 22px 18px;
+}
+
+.herd-card .card-head {
+  align-items: center;
+  margin-bottom: 15px;
+}
+
+.herd-card .card-sub {
+  margin-top: 4px;
+}
+
+.herd-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.herd-metric {
+  min-width: 0;
+  padding: 13px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fbfdfd;
+}
+
+.herd-metric--highlight {
+  border-color: #bfe1e5;
+  background: linear-gradient(180deg, #f1fafb 0%, #fbfdfd 85%);
+}
+
+.herd-metric__label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.herd-metric__value {
+  margin: 8px 0 4px;
+  font-family: var(--font-serif);
+  font-size: clamp(1.5rem, 2.3vw, 1.95rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.herd-metric--highlight .herd-metric__value {
+  color: var(--aqua-dark);
+}
+
+.herd-metric__unit {
+  margin-left: 5px;
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.herd-metric__foot {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
 /* --------------------------------------------------------------------------
    Panel
    -------------------------------------------------------------------------- */
@@ -3738,6 +3812,10 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .herd-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .two-col {
     grid-template-columns: minmax(0, 1.65fr) minmax(270px, 0.95fr);
   }
@@ -4100,6 +4178,32 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 
   .stat-card__value--text {
     font-size: 1.75rem;
+  }
+
+  .herd-card {
+    margin-bottom: 16px;
+    padding: 17px 16px 14px;
+  }
+
+  .herd-card .card-head {
+    align-items: flex-start;
+    margin-bottom: 12px;
+  }
+
+  .herd-metrics {
+    gap: 9px;
+  }
+
+  .herd-metric {
+    padding: 11px 11px 10px;
+  }
+
+  .herd-metric__value {
+    font-size: 1.45rem;
+  }
+
+  .herd-metric__foot {
+    font-size: 0.7rem;
   }
 
   .alert-row {

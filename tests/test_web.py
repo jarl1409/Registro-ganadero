@@ -28,6 +28,7 @@ def test_empty_dashboard_health_assets_and_security_headers(client):
     assert response.status_code == 200
     html = body(response)
     assert "Resumen de la finca" in html
+    assert "Peso del hato" not in html
     assert "Empieza con tu primer animal" in html
     assert "Registrar mi primer animal" in html
     assert response.headers["Cache-Control"] == "no-store"
@@ -1980,3 +1981,43 @@ def test_animals_list_sorted_naturally_by_ear_tag(client, add_animal):
         filtered.index(f'<span class="tag">{tag}</span>') for tag in ("1", "2", "10", "13")
     ]
     assert positions_filtered == sorted(positions_filtered)
+
+
+def test_dashboard_shows_general_herd_weight_summary(client, add_animal):
+    active_one = animal_id_from(add_animal("A-001", name="Lulu"))
+    active_two = animal_id_from(add_animal("A-002", name="Gyr"))
+    sold = animal_id_from(add_animal("A-003", name="Vendida", status="Vendido"))
+
+    for animal_id, rows in (
+        (active_one, ((offset_iso(-120), "100"), (offset_iso(-1), "130"))),
+        (active_two, ((offset_iso(-150), "134"), (offset_iso(-1), "147"))),
+        (sold, ((offset_iso(-120), "200"), (offset_iso(-1), "300"))),
+    ):
+        for day, kg in rows:
+            response = client.post(
+                f"/animales/{animal_id}/pesos",
+                data={"date": day, "kg": kg, "operator": "Ana", "notes": ""},
+            )
+            assert response.status_code == 302
+
+    dashboard = body(client.get("/"))
+    match = re.search(r'<section class="card herd-card".*?</section>', dashboard, re.S)
+    assert match, "No se encontró la sección Peso del hato"
+    herd = match.group(0)
+    assert "Peso del hato" in herd
+    assert "Kilos actuales" in herd
+    assert "Peso inicial" in herd
+    assert "Ganancia total" in herd
+    assert "Promedio por animal" in herd
+    # Solo los dos animales activos: 130 + 147 = 277; 100 + 134 = 234.
+    assert "277,0" in herd
+    assert "234,0" in herd
+    assert "+43,0" in herd
+    assert "138,5" in herd
+    assert "+21,5" in herd
+    assert "+18,4" in herd
+    assert "2 animales activos con pesaje" in herd
+    assert "300,0" not in herd
+    # El desglose por lote queda pendiente: no se muestra en el tablero.
+    assert "Por lote" not in dashboard
+    assert "Lote 1" not in dashboard

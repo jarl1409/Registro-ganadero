@@ -321,6 +321,59 @@ def calculate_weight_metrics(weights: list[dict], today: date | None = None) -> 
     }
 
 
+def calculate_herd_weight_summary(weights: list[dict]) -> dict:
+    """Resumen general del hato a partir del primer y último pesaje.
+
+    Cada animal cuenta una sola vez: su peso inicial es el primer pesaje por
+    fecha y su peso actual es el último. Solo deben pasarse pesajes de
+    animales activos; los animales sin pesaje no suman ni dividen promedios.
+    """
+    per_animal: dict[object, list[tuple]] = {}
+    for item in weights:
+        animal_id = item.get("animal_id")
+        parsed = parse_date(item.get("date"))
+        try:
+            kg = float(item.get("kg"))
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(kg) or kg <= 0:
+            continue
+        per_animal.setdefault(animal_id, []).append(
+            (parsed or date.min, item.get("id") or 0, kg)
+        )
+
+    initial_total = 0.0
+    current_total = 0.0
+    count = 0
+    for entries in per_animal.values():
+        entries.sort(key=lambda entry: (entry[0], entry[1]))
+        initial_total += entries[0][2]
+        current_total += entries[-1][2]
+        count += 1
+
+    if count == 0:
+        return {
+            "count": 0,
+            "initial_kg": None,
+            "current_kg": None,
+            "gain_kg": None,
+            "gain_percent": None,
+            "average_current_kg": None,
+            "average_gain_kg": None,
+        }
+
+    gain = current_total - initial_total
+    return {
+        "count": count,
+        "initial_kg": initial_total,
+        "current_kg": current_total,
+        "gain_kg": gain,
+        "gain_percent": (gain / initial_total * 100) if initial_total > 0 else None,
+        "average_current_kg": current_total / count,
+        "average_gain_kg": gain / count,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Vacunaciones y recordatorios
 # ---------------------------------------------------------------------------
