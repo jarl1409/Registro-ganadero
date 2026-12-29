@@ -1923,6 +1923,8 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .field select,
 .field textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 11px;
@@ -2040,6 +2042,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 }
 
 .sanitation-more {
+  min-width: 0;
   padding-top: 2px;
   border-top: 1px solid var(--line-soft);
 }
@@ -2151,6 +2154,61 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   gap: 10px;
+  min-width: 0;
+}
+
+.quick-form > *,
+.quick-meta > *,
+.sanitation-body > *,
+.sanitation-fields > *,
+.sanitation-subgrid > * {
+  min-width: 0;
+}
+
+.sanitation-vaccines {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sanitation-vaccine {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #cfe4e7;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.sanitation-vaccine__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.sanitation-vaccine__title {
+  min-width: 0;
+  color: var(--aqua-deep);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sanitation-remove {
+  margin-left: auto;
+  padding: 6px 10px;
+}
+
+.sanitation-add {
+  justify-self: start;
+}
+
+.sanitation-more [hidden] {
+  display: none !important;
 }
 
 .form-section {

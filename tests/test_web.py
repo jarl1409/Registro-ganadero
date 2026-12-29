@@ -5,6 +5,8 @@ import io
 import json
 import re
 
+from werkzeug.datastructures import MultiDict
+
 from conftest import animal_id_from, human_date, offset_iso, today_iso
 
 
@@ -1246,6 +1248,282 @@ def test_weight_sanitation_validation_and_quick_errors(client, add_animal):
     assert cleared.status_code == 302
     payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
     assert payload["saneamiento"] == []
+
+
+def test_weight_sanitation_supports_multiple_vaccines(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-021", name="Nube"))
+    base = f"/animales/{animal_id}"
+    weight_date = offset_iso(-3)
+    due_a = offset_iso(10)
+    due_b = offset_iso(25)
+
+    form = [
+        ("date", weight_date),
+        ("kg", "310,5"),
+        ("operator", "Ana"),
+        ("notes", ""),
+        ("san_vaccination", "1"),
+        ("san_vaccine_product", "Fiebre aftosa"),
+        ("san_vaccine_dose", "2 ml"),
+        ("san_vaccine_lot", "L-1"),
+        ("san_vaccine_next_due", due_a),
+        ("san_vaccine_product", "Brucelosis"),
+        ("san_vaccine_dose", "1 ml"),
+        ("san_vaccine_lot", "L-2"),
+        ("san_vaccine_next_due", due_b),
+        ("san_vaccine_product", ""),
+        ("san_vaccine_dose", ""),
+        ("san_vaccine_lot", ""),
+        ("san_vaccine_next_due", ""),
+        ("san_nuches", "1"),
+        ("san_nuches_product", "Ivermectina"),
+    ]
+    created = client.post(f"{base}/pesar", data=MultiDict(form))
+    assert created.status_code == 302
+    quick_page = body(client.get(created.headers["Location"]))
+    assert "Vacunación: Fiebre aftosa · 2 ml" in quick_page
+    assert "Vacunación: Brucelosis · 1 ml" in quick_page
+    assert "Saca de nuches: Ivermectina" in quick_page
+
+    detail = body(client.get(base))
+    assert "Vacunación: Fiebre aftosa · 2 ml" in detail
+    assert "Vacunación: Brucelosis · 1 ml" in detail
+    weight_id = int(re.search(r"/pesos/(\d+)/editar", detail).group(1))
+
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    vaccinations = payload["vacunaciones"]
+    assert [v["product"] for v in vaccinations] == ["Fiebre aftosa", "Brucelosis"]
+    assert [v["dose"] for v in vaccinations] == ["2 ml", "1 ml"]
+    assert [v["vaccine_lot"] for v in vaccinations] == ["L-1", "L-2"]
+    assert [v["next_due_date"] for v in vaccinations] == [due_a, due_b]
+    assert all(v["weight_id"] == weight_id for v in vaccinations)
+    assert all(v["notes"] == "Plan de saneamiento (pesaje)" for v in vaccinations)
+    first_id, second_id = (v["id"] for v in vaccinations)
+    san = payload["saneamiento"][0]
+    assert san["vaccinated"] == 1
+    assert san["vaccine_product"] == "Fiebre aftosa"
+    assert san["vaccination_id"] == first_id
+    assert san["grub_removal"] == 1
+
+    edit_page = body(client.get(f"/pesos/{weight_id}/editar"))
+    assert 'value="Fiebre aftosa"' in edit_page
+    assert 'value="Brucelosis"' in edit_page
+    assert 'value="L-1"' in edit_page
+    assert 'value="L-2"' in edit_page
+
+    # Editar una vacuna desde Vacunaciones actualiza el registro y conserva el resumen.
+    edited_second = client.post(
+        f"/vacunaciones/{second_id}/editar",
+        data={
+            "date": weight_date,
+            "product": "Brucelosis B",
+            "dose": "1.5 ml",
+            "vaccine_lot": "L-2B",
+            "operator": "Luis",
+            "next_due_date": due_b,
+            "notes": "Plan de saneamiento (pesaje)",
+        },
+    )
+    assert edited_second.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert [v["product"] for v in payload["vacunaciones"]] == [
+        "Fiebre aftosa",
+        "Brucelosis B",
+    ]
+    assert payload["saneamiento"][0]["vaccine_product"] == "Fiebre aftosa"
+
+    edited_first = client.post(
+        f"/vacunaciones/{first_id}/editar",
+        data={
+            "date": weight_date,
+            "product": "Aftosa Plus",
+            "dose": "2.5 ml",
+            "vaccine_lot": "L-1B",
+            "operator": "Luis",
+            "next_due_date": due_a,
+            "notes": "Plan de saneamiento (pesaje)",
+        },
+    )
+    assert edited_first.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert [v["product"] for v in payload["vacunaciones"]] == [
+        "Aftosa Plus",
+        "Brucelosis B",
+    ]
+    assert payload["saneamiento"][0]["vaccine_product"] == "Aftosa Plus"
+    assert payload["saneamiento"][0]["vaccine_dose"] == "2.5 ml"
+
+    # Eliminar una de varias vacunas mantiene el saneamiento con la restante.
+    deleted_first = client.post(f"/vacunaciones/{first_id}/eliminar")
+    assert deleted_first.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert [v["id"] for v in payload["vacunaciones"]] == [second_id]
+    san = payload["saneamiento"][0]
+    assert san["vaccinated"] == 1
+    assert san["vaccine_product"] == "Brucelosis B"
+    assert san["vaccination_id"] == second_id
+    assert san["grub_removal"] == 1
+    assert "Aftosa Plus" not in body(client.get(base))
+
+    # Editar el pesaje agrega otra vacuna y conserva la existente.
+    updated = client.post(
+        f"/pesos/{weight_id}/editar",
+        data=MultiDict([
+            ("date", weight_date),
+            ("kg", "312"),
+            ("operator", "Luis"),
+            ("notes", "Dos vacunas"),
+            ("san_vaccination", "1"),
+            ("san_vaccine_product", "Brucelosis B"),
+            ("san_vaccine_dose", "1.5 ml"),
+            ("san_vaccine_lot", "L-2B"),
+            ("san_vaccine_next_due", due_b),
+            ("san_vaccine_product", "Carbunco"),
+            ("san_vaccine_dose", "1 ml"),
+            ("san_vaccine_lot", "L-3"),
+            ("san_vaccine_next_due", due_a),
+            ("san_nuches", "1"),
+            ("san_nuches_product", "Ivermectina"),
+        ]),
+    )
+    assert updated.status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert [v["product"] for v in payload["vacunaciones"]] == [
+        "Brucelosis B",
+        "Carbunco",
+    ]
+    assert payload["vacunaciones"][0]["id"] == second_id
+    assert all(v["weight_id"] == weight_id for v in payload["vacunaciones"])
+    assert payload["saneamiento"][0]["vaccine_product"] == "Brucelosis B"
+    third_id = payload["vacunaciones"][1]["id"]
+
+    csv_text = client.get("/exportar/pesajes.csv").get_data(as_text=True)
+    rows = list(csv.reader(io.StringIO(csv_text.lstrip("\ufeff")), delimiter=";"))
+    assert rows[1][6] == "Sí (2 dosis)"
+    assert rows[1][7] == "Brucelosis B | Carbunco"
+    assert rows[1][8] == (
+        f"Brucelosis B: {human_date(due_b)} | Carbunco: {human_date(due_a)}"
+    )
+    assert rows[1][9] == "Sí"
+    assert rows[1][10] == "Ivermectina"
+
+    # Al eliminar la última vacuna queda solo el resto del saneamiento.
+    assert client.post(f"/vacunaciones/{third_id}/eliminar").status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert [v["id"] for v in payload["vacunaciones"]] == [second_id]
+    assert payload["saneamiento"][0]["vaccine_product"] == "Brucelosis B"
+    assert client.post(f"/vacunaciones/{second_id}/eliminar").status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert payload["vacunaciones"] == []
+    assert len(payload["saneamiento"]) == 1
+    san = payload["saneamiento"][0]
+    assert san["vaccinated"] == 0
+    assert san["vaccine_product"] == ""
+    assert san["vaccination_id"] is None
+    assert san["grub_removal"] == 1
+
+    # Eliminar el pesaje borra el saneamiento restante.
+    assert client.post(f"/pesos/{weight_id}/eliminar").status_code == 302
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert payload["pesajes"] == []
+    assert payload["saneamiento"] == []
+
+
+def test_multiple_vaccines_validate_each_next_due(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-022"))
+    base = f"/animales/{animal_id}"
+    weight_date = offset_iso(-2)
+    valid_due = offset_iso(5)
+    invalid_due = client.post(
+        f"{base}/pesar",
+        data=MultiDict([
+            ("date", weight_date),
+            ("kg", "300"),
+            ("operator", "Ana"),
+            ("san_vaccination", "1"),
+            ("san_vaccine_product", "Aftosa"),
+            ("san_vaccine_next_due", valid_due),
+            ("san_vaccine_product", "Brucelosis"),
+            ("san_vaccine_next_due", offset_iso(-10)),
+        ]),
+    )
+    assert invalid_due.status_code == 422
+    html = body(invalid_due)
+    assert "La próxima dosis no puede ser anterior al pesaje." in html
+    assert 'value="Aftosa"' in html
+    assert 'value="Brucelosis"' in html
+    assert f'value="{valid_due}"' in html
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert payload["pesajes"] == []
+    assert payload["vacunaciones"] == []
+
+
+def test_init_db_migrates_single_vaccination_link_to_weight_id(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    db_path = tmp_path / "vacunas-antiguas.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE vaccinations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            animal_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            product TEXT NOT NULL,
+            dose TEXT NOT NULL DEFAULT '',
+            vaccine_lot TEXT NOT NULL DEFAULT '',
+            operator TEXT NOT NULL DEFAULT 'Sin identificar',
+            next_due_date TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE weight_sanitation (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            weight_id INTEGER NOT NULL UNIQUE,
+            animal_id INTEGER NOT NULL,
+            vaccinated INTEGER NOT NULL DEFAULT 0,
+            vaccine_product TEXT NOT NULL DEFAULT '',
+            vaccine_dose TEXT NOT NULL DEFAULT '',
+            vaccine_lot TEXT NOT NULL DEFAULT '',
+            vaccine_next_due_date TEXT,
+            grub_removal INTEGER NOT NULL DEFAULT 0,
+            grub_product TEXT NOT NULL DEFAULT '',
+            fly_bath INTEGER NOT NULL DEFAULT 0,
+            fly_product TEXT NOT NULL DEFAULT '',
+            vaccination_id INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        INSERT INTO vaccinations
+            (animal_id, date, product, created_at, updated_at)
+        VALUES (1, '2026-01-10', 'Aftosa', '2026-01-10T10:00:00Z', '2026-01-10T10:00:00Z');
+        INSERT INTO weight_sanitation
+            (weight_id, animal_id, vaccinated, vaccination_id, created_at, updated_at)
+        VALUES (9, 1, 1, 1, '2026-01-10T10:00:00Z', '2026-01-10T10:00:00Z');
+        """
+    )
+    conn.close()
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    import db
+
+    db.init_db()
+    db.init_db()  # idempotente
+    conn = sqlite3.connect(db_path)
+    try:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(vaccinations)")]
+        weight_ref = conn.execute(
+            "SELECT weight_id FROM vaccinations WHERE id = 1"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert "weight_id" in columns
+    assert weight_ref == 9
 
 
 def test_quick_weight_renders_sanitation_component(client, add_animal):

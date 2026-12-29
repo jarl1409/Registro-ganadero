@@ -69,13 +69,20 @@ def _default_vaccination_form() -> dict:
     }
 
 
+def _empty_vaccine_form_row() -> dict:
+    return {
+        "product": "",
+        "dose": "",
+        "lot": "",
+        "next_due_date": "",
+        "next_due_error": False,
+    }
+
+
 def _default_sanitation_form() -> dict:
     return {
         "vaccinated": False,
-        "vaccine_product": "",
-        "vaccine_dose": "",
-        "vaccine_lot": "",
-        "vaccine_next_due_date": "",
+        "vaccines": [_empty_vaccine_form_row()],
         "grub_removal": False,
         "grub_product": "",
         "fly_bath": False,
@@ -83,15 +90,35 @@ def _default_sanitation_form() -> dict:
     }
 
 
-def _sanitation_form_from_row(row: dict | None) -> dict:
+def _sanitation_form_from_row(row: dict | None, vaccinations: list | None = None) -> dict:
     if not row:
         return _default_sanitation_form()
+    vaccines = [
+        {
+            "product": v.get("product") or "",
+            "dose": v.get("dose") or "",
+            "lot": v.get("vaccine_lot") or "",
+            "next_due_date": v.get("next_due_date") or "",
+            "next_due_error": False,
+        }
+        for v in (vaccinations or [])
+    ]
+    if not vaccines and row.get("vaccinated"):
+        # Compatibilidad con filas antiguas que aún no tienen vacunas enlazadas.
+        vaccines.append(
+            {
+                "product": row.get("vaccine_product") or "",
+                "dose": row.get("vaccine_dose") or "",
+                "lot": row.get("vaccine_lot") or "",
+                "next_due_date": row.get("vaccine_next_due_date") or "",
+                "next_due_error": False,
+            }
+        )
+    if not vaccines:
+        vaccines.append(_empty_vaccine_form_row())
     return {
         "vaccinated": bool(row.get("vaccinated")),
-        "vaccine_product": row.get("vaccine_product") or "",
-        "vaccine_dose": row.get("vaccine_dose") or "",
-        "vaccine_lot": row.get("vaccine_lot") or "",
-        "vaccine_next_due_date": row.get("vaccine_next_due_date") or "",
+        "vaccines": vaccines,
         "grub_removal": bool(row.get("grub_removal")),
         "grub_product": row.get("grub_product") or "",
         "fly_bath": bool(row.get("fly_bath")),
@@ -110,30 +137,42 @@ def _sanitation_active(sanitation: dict) -> bool:
 SANITATION_NOTE = "Plan de saneamiento (pesaje)"
 
 
-def _create_sanitation_vaccination(
-    conn, animal_id: int, weight_date: str, operator: str, sanitation: dict, timestamp: str
-) -> int | None:
-    return db.execute_write(
+def _weight_vaccinations(conn, weight_id: int) -> list:
+    return db.fetch_all(
         conn,
-        """
-        INSERT INTO vaccinations
-            (animal_id, date, product, dose, vaccine_lot, operator,
-             next_due_date, notes, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            animal_id,
-            weight_date,
-            sanitation["vaccine_product"] or "Vacunación",
-            sanitation["vaccine_dose"],
-            sanitation["vaccine_lot"],
-            operator,
-            sanitation["vaccine_next_due_date"] or None,
-            SANITATION_NOTE,
-            timestamp,
-            timestamp,
-        ),
+        "SELECT * FROM vaccinations WHERE weight_id = ? ORDER BY id ASC",
+        (weight_id,),
     )
+
+
+def _sanitation_desired_vaccines(sanitation: dict) -> list[dict]:
+    if not sanitation.get("vaccinated"):
+        return []
+    desired = []
+    for vaccine in sanitation.get("vaccines") or []:
+        if not any(
+            (vaccine.get(key) or "").strip()
+            for key in ("product", "dose", "lot", "next_due_date")
+        ):
+            continue
+        desired.append(
+            {
+                "product": (vaccine.get("product") or "").strip() or "Vacunación",
+                "dose": vaccine.get("dose") or "",
+                "lot": vaccine.get("lot") or "",
+                "next_due_date": vaccine.get("next_due_date") or None,
+            }
+        )
+    if not desired:
+        desired.append(
+            {
+                "product": "Vacunación",
+                "dose": "",
+                "lot": "",
+                "next_due_date": None,
+            }
+        )
+    return desired
 
 
 def _sync_sanitation(
@@ -146,7 +185,7 @@ def _sync_sanitation(
     timestamp: str,
     existing_row: dict | None = None,
 ) -> None:
-    """Guarda el plan de saneamiento y mantiene sincronizada su vacunación."""
+    """Guarda el saneamiento y sincroniza todas las vacunas ligadas al pesaje."""
     row = existing_row
     if row is None:
         row = db.fetch_one(
@@ -154,14 +193,19 @@ def _sync_sanitation(
             "SELECT * FROM weight_sanitation WHERE weight_id = ?",
             (weight_id,),
         )
-    linked_id = row.get("vaccination_id") if row else None
+    legacy_id = row.get("vaccination_id") if row else None
 
     if not _sanitation_active(sanitation):
-        if linked_id:
+        db.execute_write(
+            conn,
+            "DELETE FROM vaccinations WHERE animal_id = ? AND weight_id = ?",
+            (animal_id, weight_id),
+        )
+        if legacy_id:
             db.execute_write(
                 conn,
                 "DELETE FROM vaccinations WHERE id = ? AND animal_id = ?",
-                (linked_id, animal_id),
+                (legacy_id, animal_id),
             )
         if row:
             db.execute_write(
@@ -171,59 +215,84 @@ def _sync_sanitation(
             )
         return
 
-    if sanitation["vaccinated"]:
-        linked = None
-        if linked_id:
-            linked = db.fetch_one(
-                conn,
-                "SELECT id FROM vaccinations WHERE id = ? AND animal_id = ?",
-                (linked_id, animal_id),
-            )
-        if linked:
+    existing = db.fetch_all(
+        conn,
+        """
+        SELECT * FROM vaccinations
+        WHERE animal_id = ? AND (weight_id = ? OR id = ?)
+        ORDER BY id ASC
+        """,
+        (animal_id, weight_id, legacy_id or -1),
+    )
+    desired = _sanitation_desired_vaccines(sanitation)
+    linked_id = None
+
+    for index, vaccine in enumerate(desired):
+        if index < len(existing):
+            vaccination_id = existing[index]["id"]
             db.execute_write(
                 conn,
                 """
                 UPDATE vaccinations
                 SET date = ?, product = ?, dose = ?, vaccine_lot = ?,
-                    operator = ?, next_due_date = ?, updated_at = ?
+                    operator = ?, next_due_date = ?, notes = ?, weight_id = ?,
+                    updated_at = ?
                 WHERE id = ? AND animal_id = ?
                 """,
                 (
                     weight_date,
-                    sanitation["vaccine_product"] or "Vacunación",
-                    sanitation["vaccine_dose"],
-                    sanitation["vaccine_lot"],
+                    vaccine["product"],
+                    vaccine["dose"],
+                    vaccine["lot"],
                     operator,
-                    sanitation["vaccine_next_due_date"] or None,
+                    vaccine["next_due_date"],
+                    SANITATION_NOTE,
+                    weight_id,
                     timestamp,
-                    linked_id,
+                    vaccination_id,
                     animal_id,
                 ),
             )
         else:
-            linked_id = _create_sanitation_vaccination(
-                conn, animal_id, weight_date, operator, sanitation, timestamp
-            )
-    else:
-        if linked_id:
-            db.execute_write(
+            vaccination_id = db.execute_write(
                 conn,
-                "DELETE FROM vaccinations WHERE id = ? AND animal_id = ?",
-                (linked_id, animal_id),
+                """
+                INSERT INTO vaccinations
+                    (animal_id, date, product, dose, vaccine_lot, operator,
+                     next_due_date, notes, weight_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    animal_id,
+                    weight_date,
+                    vaccine["product"],
+                    vaccine["dose"],
+                    vaccine["lot"],
+                    operator,
+                    vaccine["next_due_date"],
+                    SANITATION_NOTE,
+                    weight_id,
+                    timestamp,
+                    timestamp,
+                ),
             )
-        linked_id = None
+        if index == 0:
+            linked_id = vaccination_id
 
-    vaccine_product = (
-        (sanitation["vaccine_product"] or "Vacunación")
-        if sanitation["vaccinated"]
-        else sanitation["vaccine_product"]
-    )
+    for extra in existing[len(desired):]:
+        db.execute_write(
+            conn,
+            "DELETE FROM vaccinations WHERE id = ? AND animal_id = ?",
+            (extra["id"], animal_id),
+        )
+
+    first = desired[0] if desired else None
     values = (
-        int(sanitation["vaccinated"]),
-        vaccine_product,
-        sanitation["vaccine_dose"],
-        sanitation["vaccine_lot"],
-        sanitation["vaccine_next_due_date"] or None,
+        int(bool(desired)),
+        first["product"] if first else "",
+        first["dose"] if first else "",
+        first["lot"] if first else "",
+        first["next_due_date"] if first else None,
         int(sanitation["grub_removal"]),
         sanitation["grub_product"],
         int(sanitation["fly_bath"]),
@@ -254,6 +323,57 @@ def _sync_sanitation(
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (weight_id, animal_id) + values + (timestamp, timestamp),
+        )
+
+
+def _refresh_sanitation_vaccine_summary(conn, weight_id: int, timestamp: str) -> None:
+    """Recalcula el resumen de vacunación de un pesaje tras editar/eliminar una dosis."""
+    row = db.fetch_one(
+        conn,
+        "SELECT * FROM weight_sanitation WHERE weight_id = ?",
+        (weight_id,),
+    )
+    if not row:
+        return
+    vaccines = _weight_vaccinations(conn, weight_id)
+    if vaccines:
+        first = vaccines[0]
+        db.execute_write(
+            conn,
+            """
+            UPDATE weight_sanitation
+            SET vaccinated = 1, vaccine_product = ?, vaccine_dose = ?,
+                vaccine_lot = ?, vaccine_next_due_date = ?, vaccination_id = ?,
+                updated_at = ?
+            WHERE weight_id = ?
+            """,
+            (
+                first.get("product") or "Vacunación",
+                first.get("dose") or "",
+                first.get("vaccine_lot") or "",
+                first.get("next_due_date") or None,
+                first["id"],
+                timestamp,
+                weight_id,
+            ),
+        )
+    elif row.get("grub_removal") or row.get("fly_bath"):
+        db.execute_write(
+            conn,
+            """
+            UPDATE weight_sanitation
+            SET vaccination_id = NULL, vaccinated = 0,
+                vaccine_product = '', vaccine_dose = '', vaccine_lot = '',
+                vaccine_next_due_date = NULL, updated_at = ?
+            WHERE weight_id = ?
+            """,
+            (timestamp, weight_id),
+        )
+    else:
+        db.execute_write(
+            conn,
+            "DELETE FROM weight_sanitation WHERE weight_id = ?",
+            (weight_id,),
         )
 
 
@@ -327,8 +447,16 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
         (animal["id"],),
     )
     sanitation_by_weight = {row["weight_id"]: row for row in sanitation_rows}
+    vaccinations_by_weight: dict[int, list] = {}
+    for vaccination in vaccination_rows:
+        weight_ref = vaccination.get("weight_id")
+        if weight_ref:
+            vaccinations_by_weight.setdefault(weight_ref, []).append(vaccination)
     for row in metrics["rows_asc"]:
         row["sanitation"] = sanitation_by_weight.get(row["id"])
+        linked = vaccinations_by_weight.get(row["id"], [])
+        linked.sort(key=lambda item: item["id"])
+        row["vaccinations"] = linked
     chart_data = {
         "labels": [domain.format_date_short(w["date"]) for w in metrics["rows_asc"]],
         "full_labels": [domain.format_date_medium(w["date"]) for w in metrics["rows_asc"]],
@@ -377,12 +505,14 @@ def _quick_weight_context(
     )
     metrics = domain.calculate_weight_metrics(weights_raw, today=date.today())
     saved_sanitation = None
+    saved_vaccinations = []
     if saved_weight:
         saved_sanitation = db.fetch_one(
             conn,
             "SELECT * FROM weight_sanitation WHERE weight_id = ?",
             (saved_weight["id"],),
         )
+        saved_vaccinations = _weight_vaccinations(conn, saved_weight["id"])
     return {
         "active": "animals",
         "animal": animal,
@@ -391,6 +521,7 @@ def _quick_weight_context(
         "errors": errors or {},
         "saved_weight": saved_weight,
         "saved_sanitation": saved_sanitation,
+        "saved_vaccinations": saved_vaccinations,
         "sanitation_form": sanitation_form or _default_sanitation_form(),
     }
 
@@ -1124,7 +1255,9 @@ def create_app(test_config: dict | None = None) -> Flask:
                 weight=weight,
                 animal=animal_ref,
                 form=form,
-                sanitation_form=_sanitation_form_from_row(existing_sanitation),
+                sanitation_form=_sanitation_form_from_row(
+                    existing_sanitation, _weight_vaccinations(conn, weight_id)
+                ),
                 errors={},
             )
 
@@ -1259,15 +1392,20 @@ def create_app(test_config: dict | None = None) -> Flask:
             (weight_id,),
         )
         db.execute_write(
-            conn, "DELETE FROM weight_sanitation WHERE weight_id = ?", (weight_id,)
+            conn,
+            "DELETE FROM vaccinations WHERE animal_id = ? AND weight_id = ?",
+            (weight["animal_id"], weight_id),
         )
-        db.execute_write(conn, "DELETE FROM weights WHERE id = ?", (weight_id,))
         if sanitation and sanitation.get("vaccination_id"):
             db.execute_write(
                 conn,
                 "DELETE FROM vaccinations WHERE id = ? AND animal_id = ?",
                 (sanitation["vaccination_id"], weight["animal_id"]),
             )
+        db.execute_write(
+            conn, "DELETE FROM weight_sanitation WHERE weight_id = ?", (weight_id,)
+        )
+        db.execute_write(conn, "DELETE FROM weights WHERE id = ?", (weight_id,))
         if weight.get("photo_url"):
             storage.delete_photo(weight["photo_url"])
         return redirect(
@@ -1382,7 +1520,11 @@ def create_app(test_config: dict | None = None) -> Flask:
                 vaccination_id,
             ),
         )
-        if db.fetch_one(
+        if vaccination.get("weight_id"):
+            _refresh_sanitation_vaccine_summary(
+                conn, vaccination["weight_id"], timestamp
+            )
+        elif db.fetch_one(
             conn,
             "SELECT id FROM weight_sanitation WHERE vaccination_id = ?",
             (vaccination_id,),
@@ -1391,12 +1533,12 @@ def create_app(test_config: dict | None = None) -> Flask:
                 conn,
                 """
                 UPDATE weight_sanitation
-                SET vaccine_product = ?, vaccine_dose = ?, vaccine_lot = ?,
-                    vaccine_next_due_date = ?, updated_at = ?
+                SET vaccinated = 1, vaccine_product = ?, vaccine_dose = ?,
+                    vaccine_lot = ?, vaccine_next_due_date = ?, updated_at = ?
                 WHERE vaccination_id = ?
                 """,
                 (
-                    data["product"] or "",
+                    data["product"] or "Vacunación",
                     data["dose"],
                     data["vaccine_lot"],
                     data["next_due_date"],
@@ -1415,17 +1557,38 @@ def create_app(test_config: dict | None = None) -> Flask:
     def vaccination_delete(vaccination_id: int):
         conn = _request_db()
         vaccination = _vaccination_or_404(conn, vaccination_id)
-        linked_rows = db.fetch_all(
+        linked_rows = []
+        seen_ids: set[int] = set()
+        if vaccination.get("weight_id"):
+            row = db.fetch_one(
+                conn,
+                "SELECT * FROM weight_sanitation WHERE weight_id = ?",
+                (vaccination["weight_id"],),
+            )
+            if row:
+                linked_rows.append(row)
+                seen_ids.add(row["id"])
+        for row in db.fetch_all(
             conn,
             "SELECT * FROM weight_sanitation WHERE vaccination_id = ?",
             (vaccination_id,),
-        )
+        ):
+            if row["id"] not in seen_ids:
+                linked_rows.append(row)
+                seen_ids.add(row["id"])
         db.execute_write(
             conn, "DELETE FROM vaccinations WHERE id = ?", (vaccination_id,)
         )
         timestamp = domain.now_iso()
         for row in linked_rows:
-            if row["grub_removal"] or row["fly_bath"]:
+            weight_ref = row.get("weight_id")
+            if weight_ref and db.fetch_one(
+                conn,
+                "SELECT id FROM vaccinations WHERE weight_id = ? LIMIT 1",
+                (weight_ref,),
+            ):
+                _refresh_sanitation_vaccine_summary(conn, weight_ref, timestamp)
+            elif row["grub_removal"] or row["fly_bath"]:
                 db.execute_write(
                     conn,
                     """
@@ -1562,27 +1725,68 @@ def create_app(test_config: dict | None = None) -> Flask:
             ORDER BY a.ear_tag COLLATE NOCASE ASC, w.date ASC, w.id ASC
             """,
         )
-        export_rows = [
-            [
-                row["ear_tag"],
-                row["animal_name"],
-                domain.format_date(row["date"]),
-                domain.format_number(row["kg"], 2),
-                row["operator"],
-                row["notes"],
-                "Sí" if row["vaccinated"] else "No",
-                row["vaccine_product"] or "",
-                domain.format_date(row["vaccine_next_due_date"])
-                if row["vaccine_next_due_date"]
-                else "",
-                "Sí" if row["grub_removal"] else "No",
-                row["grub_product"] or "",
-                "Sí" if row["fly_bath"] else "No",
-                row["fly_product"] or "",
-                row["photo_url"] or "",
-            ]
-            for row in rows
-        ]
+        vaccination_rows = db.fetch_all(
+            conn,
+            "SELECT * FROM vaccinations WHERE weight_id IS NOT NULL ORDER BY id ASC",
+        )
+        vaccinations_by_weight: dict[int, list] = {}
+        for vaccination in vaccination_rows:
+            vaccinations_by_weight.setdefault(vaccination["weight_id"], []).append(
+                vaccination
+            )
+        export_rows = []
+        for row in rows:
+            vaccines = vaccinations_by_weight.get(row["id"], [])
+            if not vaccines and row["vaccinated"]:
+                # Compatibilidad con saneamientos antiguos sin vacunas enlazadas.
+                vaccines = [
+                    {
+                        "product": row["vaccine_product"] or "Vacunación",
+                        "next_due_date": row["vaccine_next_due_date"],
+                    }
+                ]
+            if len(vaccines) > 1:
+                vaccine_flag = f"Sí ({len(vaccines)} dosis)"
+                products_text = " | ".join(
+                    v["product"] or "Vacunación" for v in vaccines
+                )
+                due_parts = []
+                for vaccine in vaccines:
+                    due = (
+                        domain.format_date(vaccine["next_due_date"])
+                        if vaccine["next_due_date"]
+                        else "—"
+                    )
+                    due_parts.append(f"{vaccine['product'] or 'Vacunación'}: {due}")
+                next_due_text = " | ".join(due_parts)
+            else:
+                vaccine_flag = "Sí" if vaccines else "No"
+                products_text = (
+                    (vaccines[0]["product"] or "Vacunación") if vaccines else ""
+                )
+                next_due_text = (
+                    domain.format_date(vaccines[0]["next_due_date"])
+                    if vaccines and vaccines[0]["next_due_date"]
+                    else ""
+                )
+            export_rows.append(
+                [
+                    row["ear_tag"],
+                    row["animal_name"],
+                    domain.format_date(row["date"]),
+                    domain.format_number(row["kg"], 2),
+                    row["operator"],
+                    row["notes"],
+                    vaccine_flag,
+                    products_text,
+                    next_due_text,
+                    "Sí" if row["grub_removal"] else "No",
+                    row["grub_product"] or "",
+                    "Sí" if row["fly_bath"] else "No",
+                    row["fly_product"] or "",
+                    row["photo_url"] or "",
+                ]
+            )
         filename = f"pesajes-{_today_iso()}.csv"
         return _csv_response(
             filename,

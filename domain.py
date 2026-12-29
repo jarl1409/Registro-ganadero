@@ -513,16 +513,49 @@ def _is_checked(value: object) -> bool:
     return text in {"1", "on", "true", "si", "sí", "yes"}
 
 
+def _form_values(form: object, key: str) -> list[str]:
+    """Lee un campo que puede repetirse (varias vacunas en un pesaje)."""
+    if hasattr(form, "getlist"):
+        raw = list(form.getlist(key))
+    elif isinstance(form, dict):
+        value = form.get(key)
+        if isinstance(value, (list, tuple)):
+            raw = list(value)
+        else:
+            raw = [value]
+    else:
+        getter = getattr(form, "get", None)
+        value = getter(key) if callable(getter) else None
+        if isinstance(value, (list, tuple)):
+            raw = list(value)
+        else:
+            raw = [value]
+    return ["" if item is None else str(item) for item in raw]
+
+
+def _empty_vaccine_row() -> dict:
+    return {
+        "product": "",
+        "dose": "",
+        "lot": "",
+        "next_due_date": "",
+        "next_due_error": False,
+    }
+
+
 def validate_sanitation_form(
     form: dict, weight_date: date | None = None
 ) -> tuple[dict, dict]:
-    """Plan de saneamiento opcional asociado a un pesaje."""
+    """Plan de saneamiento opcional asociado a un pesaje.
+
+    Admite varias vacunas en el mismo pesaje mediante campos repetidos
+    (san_vaccine_product, san_vaccine_dose, san_vaccine_lot y
+    san_vaccine_next_due).
+    """
+    vaccinated = _is_checked(form.get("san_vaccination"))
     data = {
-        "vaccinated": _is_checked(form.get("san_vaccination")),
-        "vaccine_product": clean_line(form.get("san_vaccine_product"), 120),
-        "vaccine_dose": clean_line(form.get("san_vaccine_dose"), 80),
-        "vaccine_lot": clean_line(form.get("san_vaccine_lot"), 80),
-        "vaccine_next_due_date": clean_line(form.get("san_vaccine_next_due"), 20),
+        "vaccinated": vaccinated,
+        "vaccines": [],
         "grub_removal": _is_checked(form.get("san_nuches")),
         "grub_product": clean_line(form.get("san_nuches_product"), 120),
         "fly_bath": _is_checked(form.get("san_fly_bath")),
@@ -530,18 +563,57 @@ def validate_sanitation_form(
     }
     errors: dict[str, str] = {}
 
-    if not data["vaccinated"]:
-        data["vaccine_next_due_date"] = ""
-    elif data["vaccine_next_due_date"]:
-        due = parse_input_date(data["vaccine_next_due_date"])
-        if due is None:
-            errors["san_vaccine_next_due"] = "Usa una fecha válida (dd/mm/aaaa)."
-        elif weight_date is not None and due < weight_date:
-            errors["san_vaccine_next_due"] = (
-                "La próxima dosis no puede ser anterior al pesaje."
-            )
-        else:
-            data["vaccine_next_due_date"] = due.isoformat()
+    if not vaccinated:
+        data["vaccines"] = [_empty_vaccine_row()]
+        return data, errors
+
+    products = [
+        clean_line(value, 120)
+        for value in _form_values(form, "san_vaccine_product")
+    ]
+    doses = [clean_line(value, 80) for value in _form_values(form, "san_vaccine_dose")]
+    lots = [clean_line(value, 80) for value in _form_values(form, "san_vaccine_lot")]
+    next_dues = [
+        clean_line(value, 20)
+        for value in _form_values(form, "san_vaccine_next_due")
+    ]
+    row_count = max(len(products), len(doses), len(lots), len(next_dues), 1)
+    rows: list[dict] = []
+    first_error = ""
+
+    for index in range(row_count):
+        product = products[index] if index < len(products) else ""
+        dose = doses[index] if index < len(doses) else ""
+        lot = lots[index] if index < len(lots) else ""
+        due_raw = next_dues[index] if index < len(next_dues) else ""
+        row = {
+            "product": product,
+            "dose": dose,
+            "lot": lot,
+            "next_due_date": "",
+            "next_due_error": False,
+        }
+        if due_raw:
+            due = parse_input_date(due_raw)
+            if due is None:
+                row["next_due_date"] = due_raw
+                row["next_due_error"] = True
+                if not first_error:
+                    first_error = "Usa una fecha válida (dd/mm/aaaa)."
+            elif weight_date is not None and due < weight_date:
+                row["next_due_date"] = due.isoformat()
+                row["next_due_error"] = True
+                if not first_error:
+                    first_error = "La próxima dosis no puede ser anterior al pesaje."
+            else:
+                row["next_due_date"] = due.isoformat()
+        rows.append(row)
+
+    if not rows:
+        rows.append(_empty_vaccine_row())
+    data["vaccines"] = rows
+    if first_error:
+        errors["san_vaccine_next_due"] = first_error
 
     return data, errors
 

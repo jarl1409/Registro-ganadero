@@ -40,7 +40,13 @@
       {% if saved_sanitation and (saved_sanitation.vaccinated or saved_sanitation.grub_removal or saved_sanitation.fly_bath) %}
       <ul class="sanitation-tags quick-success__sanitation" aria-label="Plan de saneamiento">
         {% if saved_sanitation.vaccinated %}
-        <li>Vacunación{% if saved_sanitation.vaccine_product %}: {{ saved_sanitation.vaccine_product }}{% endif %}</li>
+          {% if saved_vaccinations %}
+            {% for v in saved_vaccinations %}
+            <li>{% if v.product and v.product != 'Vacunación' %}Vacunación: {{ v.product }}{% else %}Vacunación{% endif %}{% if v.dose %} · {{ v.dose }}{% endif %}{% if v.next_due_date %} · Próx. {{ v.next_due_date|fecha }}{% endif %}</li>
+            {% endfor %}
+          {% else %}
+            <li>{% if saved_sanitation.vaccine_product and saved_sanitation.vaccine_product != 'Vacunación' %}Vacunación: {{ saved_sanitation.vaccine_product }}{% else %}Vacunación{% endif %}</li>
+          {% endif %}
         {% endif %}
         {% if saved_sanitation.grub_removal %}
         <li>Saca de nuches{% if saved_sanitation.grub_product %}: {{ saved_sanitation.grub_product }}{% endif %}</li>

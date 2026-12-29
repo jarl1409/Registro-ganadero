@@ -329,6 +329,63 @@
         paint();
       })(items[i]);
     }
+
+    var containers = document.querySelectorAll("[data-sanitation]");
+    for (var c = 0; c < containers.length; c += 1) {
+      (function (container) {
+        var list = container.querySelector("[data-san-vaccines]");
+        var template = container.querySelector("[data-san-vaccine-template]");
+        var addButton = container.querySelector("[data-san-add-vaccine]");
+        if (!list) {
+          return;
+        }
+        if (addButton) {
+          addButton.hidden = false;
+        }
+        function refreshRows() {
+          var rows = list.querySelectorAll("[data-san-vaccine-row]");
+          for (var r = 0; r < rows.length; r += 1) {
+            var remove = rows[r].querySelector("[data-san-remove-vaccine]");
+            if (remove) {
+              remove.hidden = rows.length <= 1;
+            }
+            var title = rows[r].querySelector(".sanitation-vaccine__title");
+            if (title) {
+              title.textContent = "Vacuna " + (r + 1);
+            }
+          }
+        }
+        refreshRows();
+        list.addEventListener("click", function (event) {
+          var button = event.target.closest("[data-san-remove-vaccine]");
+          if (!button) {
+            return;
+          }
+          var row = button.closest("[data-san-vaccine-row]");
+          var rows = list.querySelectorAll("[data-san-vaccine-row]");
+          if (row && rows.length > 1) {
+            row.remove();
+            refreshRows();
+          }
+        });
+        if (addButton && template) {
+          addButton.addEventListener("click", function () {
+            var rows = list.querySelectorAll("[data-san-vaccine-row]");
+            var index = rows.length + 1;
+            var html = template.innerHTML.replace(/__INDEX__/g, String(index));
+            list.insertAdjacentHTML("beforeend", html);
+            refreshRows();
+            var added = list.lastElementChild;
+            var product = added
+              ? added.querySelector('input[name="san_vaccine_product"]')
+              : null;
+            if (product) {
+              product.focus();
+            }
+          });
+        }
+      })(containers[c]);
+    }
   }
 
   function setupQuickSubmit() {
@@ -340,24 +397,33 @@
     var alertBox = document.querySelector("[data-quick-alert]");
     var alertText = alertBox ? alertBox.querySelector("[data-quick-alert-text]") : null;
     var dateWrap = form.querySelector("[data-quick-date]");
-    var fields = {};
+    var singleSelectors = {
+      kg: "#peso-kg",
+      date: "#peso-date",
+      photo: "#peso-photo",
+    };
+    var names = [];
+    var seen = {};
     var errorNodes = form.querySelectorAll("[data-quick-error]");
     for (var e = 0; e < errorNodes.length; e += 1) {
       var fieldName = errorNodes[e].getAttribute("data-quick-error");
-      if (!fieldName) {
-        continue;
+      if (fieldName && !seen[fieldName]) {
+        seen[fieldName] = true;
+        names.push(fieldName);
       }
-      var fieldInput = null;
-      if (fieldName === "kg") {
-        fieldInput = form.querySelector("#peso-kg");
-      } else if (fieldName === "date") {
-        fieldInput = form.querySelector("#peso-date");
-      } else if (fieldName === "photo") {
-        fieldInput = form.querySelector("#peso-photo");
-      } else if (fieldName === "san_vaccine_next_due") {
-        fieldInput = form.querySelector('[name="san_vaccine_next_due"]');
+    }
+
+    function inputsFor(name) {
+      if (name === "san_vaccine_next_due") {
+        return form.querySelectorAll('input[name="san_vaccine_next_due"]');
       }
-      fields[fieldName] = { input: fieldInput, error: errorNodes[e] };
+      var selector = singleSelectors[name];
+      var input = selector ? form.querySelector(selector) : null;
+      return input ? [input] : [];
+    }
+
+    function errorsFor(name) {
+      return form.querySelectorAll('[data-quick-error="' + name + '"]');
     }
 
     function setAlert(message) {
@@ -370,29 +436,34 @@
       alertBox.hidden = !message;
     }
 
-    function setFieldError(name, message) {
-      var field = fields[name];
-      if (!field) {
+    function applyError(node, input, message) {
+      if (node) {
+        node.textContent = message || "";
+        node.hidden = !message;
+      }
+      if (!input) {
         return;
       }
-      if (field.error) {
-        field.error.textContent = message || "";
-        field.error.hidden = !message;
-      }
-      if (field.input) {
-        if (message) {
-          field.input.classList.add("is-invalid");
-          field.input.setAttribute("aria-invalid", "true");
-          if (field.error && field.error.id) {
-            field.input.setAttribute("aria-describedby", field.error.id);
-          }
-        } else {
-          field.input.classList.remove("is-invalid");
-          field.input.removeAttribute("aria-invalid");
-          if (field.error && field.error.id) {
-            field.input.removeAttribute("aria-describedby");
-          }
+      if (message) {
+        input.classList.add("is-invalid");
+        input.setAttribute("aria-invalid", "true");
+        if (node && node.id) {
+          input.setAttribute("aria-describedby", node.id);
         }
+      } else {
+        input.classList.remove("is-invalid");
+        input.removeAttribute("aria-invalid");
+        if (node && node.id) {
+          input.removeAttribute("aria-describedby");
+        }
+      }
+    }
+
+    function setFieldError(name, message) {
+      var editors = errorsFor(name);
+      var inputs = inputsFor(name);
+      for (var k = 0; k < editors.length; k += 1) {
+        applyError(editors[k], inputs[k] || null, message);
       }
       if (name === "date" && dateWrap) {
         dateWrap.classList.toggle("has-error", !!message);
@@ -401,7 +472,6 @@
 
     function clearErrors() {
       setAlert("");
-      var names = Object.keys(fields);
       for (var i = 0; i < names.length; i += 1) {
         setFieldError(names[i], "");
       }
@@ -417,15 +487,28 @@
 
     function showServerErrors(html) {
       var doc = new window.DOMParser().parseFromString(html, "text/html");
-      var names = Object.keys(fields);
       var hasFieldError = false;
       for (var i = 0; i < names.length; i += 1) {
-        var node = doc.querySelector('[data-quick-error="' + names[i] + '"]');
-        var message = node ? node.textContent.replace(/\s+/g, " ").trim() : "";
-        if (message) {
-          hasFieldError = true;
+        var name = names[i];
+        var serverNodes = doc.querySelectorAll('[data-quick-error="' + name + '"]');
+        var liveNodes = errorsFor(name);
+        var inputs = inputsFor(name);
+        for (var j = 0; j < liveNodes.length; j += 1) {
+          var serverNode = serverNodes[j] || null;
+          var message = serverNode
+            ? serverNode.textContent.replace(/\s+/g, " ").trim()
+            : "";
+          if (message) {
+            hasFieldError = true;
+          }
+          applyError(liveNodes[j], inputs[j] || null, message);
         }
-        setFieldError(names[i], message);
+        if (name === "date" && dateWrap) {
+          dateWrap.classList.toggle(
+            "has-error",
+            !!(inputs[0] && inputs[0].classList.contains("is-invalid"))
+          );
+        }
       }
       var serverAlert = doc.querySelector("[data-quick-alert-text]");
       var alertMessage = serverAlert ? serverAlert.textContent.replace(/\s+/g, " ").trim() : "";
@@ -436,27 +519,41 @@
             : "No se pudo guardar el pesaje. Inténtalo de nuevo.")
       );
       finishSaving();
-      if (fields.san_vaccine_next_due) {
-        var sanError = fields.san_vaccine_next_due.error;
-        if (sanError && !sanError.hidden) {
-          var details = sanError.closest("details");
+
+      var sanErrors = errorsFor("san_vaccine_next_due");
+      for (var s = 0; s < sanErrors.length; s += 1) {
+        if (!sanErrors[s].hidden) {
+          var details = sanErrors[s].closest("details");
           if (details) {
             details.open = true;
           }
+          break;
         }
       }
-      if (fields.kg.error && !fields.kg.error.hidden && fields.kg.input) {
-        fields.kg.input.focus();
-      } else if (fields.date.error && !fields.date.error.hidden) {
+
+      var kgInput = inputsFor("kg")[0];
+      var kgError = errorsFor("kg")[0];
+      var dateError = errorsFor("date")[0];
+      if (kgInput && kgError && !kgError.hidden) {
+        kgInput.focus();
+      } else if (dateError && !dateError.hidden) {
         var dateToggle = form.querySelector("[data-quick-date-toggle]");
         if (dateToggle) {
           dateToggle.focus();
         }
       } else {
-        for (var j = 0; j < names.length; j += 1) {
-          var field = fields[names[j]];
-          if (field.error && !field.error.hidden && field.input) {
-            field.input.focus();
+        for (var n = 0; n < names.length; n += 1) {
+          var targetErrors = errorsFor(names[n]);
+          var targetInputs = inputsFor(names[n]);
+          var focused = false;
+          for (var t = 0; t < targetErrors.length; t += 1) {
+            if (!targetErrors[t].hidden && targetInputs[t]) {
+              targetInputs[t].focus();
+              focused = true;
+              break;
+            }
+          }
+          if (focused) {
             break;
           }
         }

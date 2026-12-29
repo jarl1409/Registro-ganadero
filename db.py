@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS vaccinations (
     operator TEXT NOT NULL DEFAULT 'Sin identificar',
     next_due_date TEXT,
     notes TEXT NOT NULL DEFAULT '',
+    weight_id INTEGER REFERENCES weights(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -190,6 +191,42 @@ def _ensure_animal_entry_date_column(connection) -> None:
         connection.commit()
 
 
+def _ensure_vaccination_weight_id_column(connection) -> None:
+    """Migración idempotente: varias vacunaciones ligadas a un mismo pesaje.
+
+    Las vacunas creadas desde el antiguo plan de saneamiento (una sola por
+    pesaje, enlazada por weight_sanitation.vaccination_id) se enlazan ahora
+    mediante vaccinations.weight_id.
+    """
+    cursor = connection.execute("PRAGMA table_info(vaccinations)")
+    try:
+        columns = {row[1] for row in cursor.fetchall()}
+    finally:
+        cursor.close()
+    if "weight_id" not in columns:
+        connection.execute("ALTER TABLE vaccinations ADD COLUMN weight_id INTEGER")
+        connection.commit()
+    connection.execute(
+        """
+        UPDATE vaccinations
+        SET weight_id = (
+            SELECT s.weight_id FROM weight_sanitation s
+            WHERE s.vaccination_id = vaccinations.id
+            LIMIT 1
+        )
+        WHERE weight_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM weight_sanitation s
+              WHERE s.vaccination_id = vaccinations.id
+          )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_vaccinations_weight ON vaccinations (weight_id)"
+    )
+    connection.commit()
+
+
 def init_db() -> None:
     """Crea las tablas e índices si aún no existen (idempotente)."""
     connection = connect()
@@ -204,6 +241,7 @@ def init_db() -> None:
         connection.commit()
         _ensure_weight_photo_column(connection)
         _ensure_animal_entry_date_column(connection)
+        _ensure_vaccination_weight_id_column(connection)
     finally:
         connection.close()
 
