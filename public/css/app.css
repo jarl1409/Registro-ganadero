@@ -3457,6 +3457,121 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   text-underline-offset: 3px;
 }
 
+.quick-pending {
+  grid-column: 1 / -1;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface-2);
+}
+
+.quick-pending__head h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.18rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.quick-pending__meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.quick-pending__search {
+  margin-top: 11px;
+}
+
+.quick-pending__search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.pending-list {
+  display: grid;
+  gap: 7px;
+  max-height: 290px;
+  margin: 11px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.pending-list [data-pending-animal][hidden] {
+  display: none;
+}
+
+.pending-animal {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.pending-animal:hover,
+.pending-animal:focus-visible {
+  border-color: var(--aqua);
+}
+
+.pending-animal .tag {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.pending-animal__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+
+.pending-animal svg {
+  flex: 0 0 auto;
+  color: var(--aqua-dark);
+}
+
+.pending-empty {
+  margin: 10px 0 0;
+}
+
+.quick-pending--done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quick-pending__done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--aqua-dark);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+@media (max-width: 420px) {
+  .pending-list {
+    max-height: 250px;
+  }
+}
+
 /* --------------------------------------------------------------------------
    Pie
    -------------------------------------------------------------------------- */

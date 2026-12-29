@@ -738,6 +738,45 @@
     }
   }
 
+  function setupPendingSearch() {
+    var input = document.querySelector("[data-pending-search]");
+    var list = document.querySelector("[data-pending-list]");
+    if (!input || !list) {
+      return;
+    }
+    var items = list.querySelectorAll("[data-pending-animal]");
+    var empty = document.querySelector("[data-pending-empty]");
+
+    function normalize(value) {
+      var text = (value || "").toString().toLowerCase();
+      if (text.normalize) {
+        text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      }
+      return text.replace(/\s+/g, " ").trim();
+    }
+
+    function apply() {
+      var tokens = normalize(input.value).split(" ").filter(Boolean);
+      var visible = 0;
+      for (var i = 0; i < items.length; i += 1) {
+        var haystack = normalize(items[i].getAttribute("data-search") || items[i].textContent);
+        var matches = tokens.every(function (token) {
+          return haystack.indexOf(token) !== -1;
+        });
+        items[i].hidden = !matches;
+        if (matches) {
+          visible += 1;
+        }
+      }
+      if (empty) {
+        empty.hidden = visible > 0;
+      }
+    }
+
+    input.addEventListener("input", apply);
+    apply();
+  }
+
   function setupNotices() {
     var buttons = document.querySelectorAll("[data-dismiss-notice]");
     for (var i = 0; i < buttons.length; i += 1) {
@@ -1189,6 +1228,7 @@
     setupNotices();
     setupConfirmations();
     setupLiveSearch();
+    setupPendingSearch();
     setupPhotoPickers();
     setupPhotoDialog();
     setupCharts();

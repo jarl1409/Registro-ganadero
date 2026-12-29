@@ -5,7 +5,7 @@
 <details class="sanitation-more"{% if san_open %} open{% endif %} data-sanitation>
   <summary>{{ icon('shield', 16) }} Plan de saneamiento <span class="field-optional">opcional</span></summary>
   <div class="sanitation-body">
-    <p class="form-hint">Marca solo lo que se realizó en este pesaje. Puedes agregar varias vacunas; cada una se guarda en el historial sanitario y en sus recordatorios.</p>
+    <p class="form-hint">Marca solo lo que se realizó en este pesaje. Puedes agregar varias vacunas; cada una se guarda en el historial sanitario y en sus recordatorios.{% if vaccine_suggestions %} En Producto elige una vacuna registrada o escribe una nueva.{% endif %}</p>
 
     <div class="sanitation-item{% if sanitation.vaccinated %} is-active{% endif %}" data-sanitation-item>
       <label class="sanitation-check" for="{{ san_prefix }}-vaccination">
@@ -24,7 +24,8 @@
               <label for="{{ san_prefix }}-vaccine-product-{{ loop.index }}">Producto o vacuna <span class="field-optional">opcional</span></label>
               <input id="{{ san_prefix }}-vaccine-product-{{ loop.index }}" name="san_vaccine_product" type="text"
                      value="{{ vaccine.product }}" maxlength="120" autocomplete="off"
-                     placeholder="Ej.: Fiebre aftosa">
+                     list="vacunas-existentes"
+                     placeholder="{% if vaccine_suggestions %}Elige o escribe una vacuna{% else %}Ej.: Fiebre aftosa{% endif %}">
             </div>
             <div class="field">
               <label for="{{ san_prefix }}-vaccine-next-{{ loop.index }}">Próxima dosis <span class="field-optional">opcional</span></label>
@@ -61,7 +62,8 @@
             <div class="field">
               <label for="{{ san_prefix }}-vaccine-product-__INDEX__">Producto o vacuna <span class="field-optional">opcional</span></label>
               <input id="{{ san_prefix }}-vaccine-product-__INDEX__" name="san_vaccine_product" type="text"
-                     maxlength="120" autocomplete="off" placeholder="Ej.: Fiebre aftosa">
+                     maxlength="120" autocomplete="off" list="vacunas-existentes"
+                     placeholder="{% if vaccine_suggestions %}Elige o escribe una vacuna{% else %}Ej.: Fiebre aftosa{% endif %}">
             </div>
             <div class="field">
               <label for="{{ san_prefix }}-vaccine-next-__INDEX__">Próxima dosis <span class="field-optional">opcional</span></label>

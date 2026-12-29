@@ -49,9 +49,12 @@
     <div class="field">
       <label for="edit-vacuna-product">Producto o vacuna <span class="req" aria-hidden="true">*</span></label>
       <input id="edit-vacuna-product" name="product" type="text" value="{{ form.product }}" maxlength="120" required
-             autocomplete="off" class="{% if errors.product %}is-invalid{% endif %}"
+             autocomplete="off" list="vacunas-existentes"
+             placeholder="{% if vaccine_suggestions %}Elige o escribe una vacuna{% else %}Ej.: Fiebre aftosa{% endif %}"
+             class="{% if errors.product %}is-invalid{% endif %}"
              {% if errors.product %}aria-invalid="true" aria-describedby="edit-vacuna-product-error"{% endif %}>
       {% if errors.product %}<p class="field-error" id="edit-vacuna-product-error">{{ errors.product }}</p>{% endif %}
+      {% if vaccine_suggestions %}<p class="field-help">Elige una vacuna registrada o escribe una nueva.</p>{% endif %}
     </div>
 
     <div class="form-grid">

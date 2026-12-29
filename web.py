@@ -145,6 +145,46 @@ def _weight_vaccinations(conn, weight_id: int) -> list:
     )
 
 
+def _vaccine_suggestions(conn) -> list[str]:
+    """Vacunas ya registradas, únicas y sin el nombre genérico «Vacunación»."""
+    rows = db.fetch_all(
+        conn,
+        """
+        SELECT product FROM vaccinations
+        WHERE TRIM(product) <> ''
+        ORDER BY updated_at DESC, id DESC
+        """,
+    )
+    seen: set[str] = set()
+    names: list[str] = []
+    for row in rows:
+        name = domain.clean_line(row.get("product"), 120)
+        key = domain.normalize_search_text(name)
+        if not key or key == "vacunacion" or key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+    return names
+
+
+def _pending_animals_for_date(conn, weight_date: str) -> list[dict]:
+    """Animales activos que aún no tienen pesaje en la fecha indicada."""
+    return db.fetch_all(
+        conn,
+        """
+        SELECT a.id, a.ear_tag, a.name
+        FROM animals a
+        WHERE a.is_deleted = 0 AND a.status = 'Activo'
+          AND NOT EXISTS (
+              SELECT 1 FROM weights w
+              WHERE w.animal_id = a.id AND w.date = ?
+          )
+        ORDER BY a.ear_tag COLLATE NOCASE ASC
+        """,
+        (weight_date,),
+    )
+
+
 def _sanitation_desired_vaccines(sanitation: dict) -> list[dict]:
     if not sanitation.get("vaccinated"):
         return []
@@ -489,6 +529,7 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
         "sanitation_form": _default_sanitation_form(),
         "vaccination_form": _default_vaccination_form(),
         "vaccination_errors": {},
+        "vaccine_suggestions": _vaccine_suggestions(conn),
     }
     context.update(overrides)
     return context
@@ -506,6 +547,7 @@ def _quick_weight_context(
     metrics = domain.calculate_weight_metrics(weights_raw, today=date.today())
     saved_sanitation = None
     saved_vaccinations = []
+    pending_animals: list[dict] = []
     if saved_weight:
         saved_sanitation = db.fetch_one(
             conn,
@@ -513,6 +555,7 @@ def _quick_weight_context(
             (saved_weight["id"],),
         )
         saved_vaccinations = _weight_vaccinations(conn, saved_weight["id"])
+        pending_animals = _pending_animals_for_date(conn, saved_weight["date"])
     return {
         "active": "animals",
         "animal": animal,
@@ -522,7 +565,9 @@ def _quick_weight_context(
         "saved_weight": saved_weight,
         "saved_sanitation": saved_sanitation,
         "saved_vaccinations": saved_vaccinations,
+        "pending_animals": pending_animals,
         "sanitation_form": sanitation_form or _default_sanitation_form(),
+        "vaccine_suggestions": _vaccine_suggestions(conn),
     }
 
 
@@ -1242,6 +1287,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             (weight_id,),
         )
 
+        suggestions = _vaccine_suggestions(conn)
+
         if request.method == "GET":
             form = {
                 "date": weight["date"],
@@ -1259,6 +1306,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 sanitation_form=_sanitation_form_from_row(
                     existing_sanitation, _weight_vaccinations(conn, weight_id)
                 ),
+                vaccine_suggestions=suggestions,
                 errors={},
             )
 
@@ -1294,6 +1342,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     animal=animal_ref,
                     form={**data, "photo_url": weight.get("photo_url") or ""},
                     sanitation_form=sanitation,
+                    vaccine_suggestions=suggestions,
                     errors=errors,
                 ),
                 422,
@@ -1322,6 +1371,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     animal=animal_ref,
                     form={**data, "photo_url": old_photo},
                     sanitation_form=sanitation,
+                    vaccine_suggestions=suggestions,
                     errors=errors,
                 ),
                 422,
@@ -1361,6 +1411,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     animal=animal_ref,
                     form={**data, "photo_url": old_photo},
                     sanitation_form=sanitation,
+                    vaccine_suggestions=suggestions,
                     errors=errors,
                 ),
                 422,
@@ -1466,6 +1517,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             "name": vaccination["animal_name"],
         }
 
+        suggestions = _vaccine_suggestions(conn)
         if request.method == "GET":
             form = {
                 "date": vaccination["date"],
@@ -1483,6 +1535,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 animal=animal_ref,
                 form=form,
                 errors={},
+                vaccine_suggestions=suggestions,
             )
 
         data, errors = domain.validate_vaccination_form(request.form)
@@ -1496,6 +1549,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     animal=animal_ref,
                     form=data,
                     errors=errors,
+                    vaccine_suggestions=suggestions,
                 ),
                 422,
             )

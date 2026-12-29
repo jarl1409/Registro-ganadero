@@ -62,6 +62,14 @@
     {% block content %}{% endblock %}
   </main>
 
+  {% if vaccine_suggestions %}
+  <datalist id="vacunas-existentes">
+    {% for vacuna in vaccine_suggestions %}
+    <option value="{{ vacuna }}"></option>
+    {% endfor %}
+  </datalist>
+  {% endif %}
+
   <footer class="footer">
     <div class="container footer__inner">
       <p><strong>El Manantial</strong> · Cuaderno de ganado bovino</p>

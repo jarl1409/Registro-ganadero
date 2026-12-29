@@ -361,7 +361,13 @@ def test_quick_weight_flow(client, add_animal):
     assert "412,5" in success
     assert "Báscula del corral" not in success
     assert "Ana" in success
-    assert "Pesar otro" in success
+    assert "Pesar otro" not in success
+    assert "¿Cuál pesamos ahora?" in success
+    assert "1 animal activo sin pesaje" in success
+    assert f'/animales/{other_id}/pesar' in success
+    assert 'data-search="B-002 Tornado"' in success
+    assert 'data-search="A-001 Lucero"' not in success
+    assert "data-pending-search" not in success
     assert "Volver a la lista" in success
     assert re.search(r"/medios/pesajes/\d+/[0-9a-f]+\.png", success)
     # El aviso flotante no se duplica con la tarjeta de éxito.
@@ -1568,3 +1574,125 @@ def test_quick_weight_renders_sanitation_component(client, add_animal):
     edit = body(client.get(f"/animales/{animal_id}/editar"))
     assert 'data-date-input' in edit
     assert "calendar" not in edit.lower() or "date-input__picker" in edit
+
+
+def test_quick_weight_pending_animals_next_and_all_done(client, add_animal):
+    first = animal_id_from(add_animal("A-001", name="Lucero"))
+    second = animal_id_from(add_animal("B-002", name="Tornado"))
+    third = animal_id_from(add_animal("C-003", name="Estrella"))
+    sold = animal_id_from(add_animal("D-004", name="Canela", status="Vendido"))
+    today = today_iso()
+
+    created = client.post(
+        f"/animales/{first}/pesar",
+        data={"date": today, "kg": "410", "operator": "Ana", "notes": ""},
+    )
+    assert created.status_code == 302
+    success = body(client.get(created.headers["Location"]))
+    assert "¿Cuál pesamos ahora?" in success
+    assert "2 animales activos sin pesaje" in success
+    assert "data-pending-search" in success
+    assert 'data-search="B-002 Tornado"' in success
+    assert 'data-search="C-003 Estrella"' in success
+    assert 'data-search="A-001 Lucero"' not in success
+    assert 'data-search="D-004 Canela"' not in success
+    assert f'href="/animales/{second}/pesar"' in success
+    assert f'href="/animales/{third}/pesar"' in success
+    assert f'href="/animales/{sold}/pesar"' not in success
+
+    # El siguiente pendiente se abre en su pesaje rápido.
+    next_form = body(client.get(f"/animales/{second}/pesar"))
+    assert "Pesaje rápido" in next_form
+    assert "Tornado" in next_form
+
+    client.post(
+        f"/animales/{second}/pesar",
+        data={"date": today, "kg": "420", "operator": "Ana", "notes": ""},
+    )
+    last = body(
+        client.get(
+            f"/animales/{second}/pesar?ok=peso_creado&pesado="
+            + str(
+                json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))[
+                    "pesajes"
+                ][-1]["id"]
+            )
+        )
+    )
+    assert "1 animal activo sin pesaje" in last
+    assert 'data-search="C-003 Estrella"' in last
+    assert "data-pending-search" not in last
+
+    client.post(
+        f"/animales/{third}/pesar",
+        data={"date": today, "kg": "430", "operator": "Ana", "notes": ""},
+    )
+    done = body(
+        client.get(
+            f"/animales/{third}/pesar?ok=peso_creado&pesado="
+            + str(
+                json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))[
+                    "pesajes"
+                ][-1]["id"]
+            )
+        )
+    )
+    assert "Todos los animales están pesados para esta fecha." in done
+    assert 'data-pending-list' not in done
+    assert "Volver a la lista" in done
+
+
+def test_vaccine_suggestions_datalist_everywhere(client, add_animal):
+    animal = animal_id_from(add_animal("A-050", name="Nube"))
+    base = f"/animales/{animal}"
+    for product in ("Fiebre aftosa", "Clostridial", "fiebre AFTOSA", "Vacunación"):
+        response = client.post(
+            f"{base}/vacunaciones",
+            data={
+                "date": offset_iso(-2),
+                "product": product,
+                "dose": "",
+                "vaccine_lot": "",
+                "operator": "",
+                "next_due_date": "",
+                "notes": "",
+            },
+        )
+        assert response.status_code == 302
+
+    detail = body(client.get(base))
+    assert '<datalist id="vacunas-existentes">' in detail
+    assert '<option value="fiebre AFTOSA"></option>' in detail
+    assert '<option value="Fiebre aftosa"></option>' not in detail
+    assert '<option value="Clostridial"></option>' in detail
+    assert '<option value="Vacunación"></option>' not in detail
+    assert detail.count('<option value="fiebre AFTOSA"></option>') == 1
+    assert 'list="vacunas-existentes"' in detail
+    assert "Elige una vacuna registrada o escribe una nueva." in detail
+
+    quick = body(client.get(f"{base}/pesar"))
+    assert '<datalist id="vacunas-existentes">' in quick
+    assert 'list="vacunas-existentes"' in quick
+    assert "Elige o escribe una vacuna" in quick
+
+    backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    vaccination_ids = [v["id"] for v in backup["vacunaciones"]]
+    newest = max(vaccination_ids)
+    edit_vaccine = body(client.get(f"/vacunaciones/{newest}/editar"))
+    assert 'list="vacunas-existentes"' in edit_vaccine
+    assert '<option value="Clostridial"></option>' in edit_vaccine
+
+    weight = client.post(
+        f"{base}/pesos",
+        data={
+            "date": offset_iso(-1),
+            "kg": "300",
+            "operator": "Ana",
+            "notes": "",
+        },
+    )
+    assert weight.status_code == 302
+    weight_id = int(re.search(r"/pesos/(\d+)/editar", body(client.get(weight.headers["Location"]))).group(1))
+    edit_weight = body(client.get(f"/pesos/{weight_id}/editar"))
+    assert 'list="vacunas-existentes"' in edit_weight
+    assert '<datalist id="vacunas-existentes">' in edit_weight

@@ -62,9 +62,42 @@
       <img src="{{ saved_weight.photo_url }}" alt="Foto del pesaje del {{ saved_weight.date|fecha }}" loading="lazy">
     </div>
     {% endif %}
+    {% if pending_animals %}
+    <div class="quick-pending">
+      <div class="quick-pending__head">
+        <h3>¿Cuál pesamos ahora?</h3>
+        <p class="quick-pending__meta">
+          {{ pending_animals|length }} animal{% if pending_animals|length != 1 %}es{% endif %} activo{% if pending_animals|length != 1 %}s{% endif %} sin pesaje del {{ saved_weight.date|fecha }}.
+        </p>
+      </div>
+      {% if pending_animals|length > 1 %}
+      <div class="field quick-pending__search">
+        <label class="sr-only" for="pendiente-buscar">Buscar animal pendiente por arete o nombre</label>
+        <input id="pendiente-buscar" type="search" placeholder="Buscar arete o nombre…" maxlength="100" autocomplete="off" data-pending-search>
+      </div>
+      {% endif %}
+      <ul class="pending-list" data-pending-list>
+        {% for p in pending_animals %}
+        <li data-pending-animal data-search="{{ p.ear_tag }} {{ p.name or '' }}">
+          <a class="pending-animal" href="{{ url_for('weight_quick', animal_id=p.id) }}">
+            <span class="tag">{{ p.ear_tag }}</span>
+            <span class="pending-animal__name">{{ p.name or 'Sin nombre' }}</span>
+            {{ icon('arrow-right', 16) }}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if pending_animals|length > 1 %}
+      <p class="field-help pending-empty" data-pending-empty hidden>Ningún animal pendiente coincide con la búsqueda.</p>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="quick-pending quick-pending--done">
+      <p class="quick-pending__done">{{ icon('check-plain', 18) }} <span>Todos los animales están pesados para esta fecha.</span></p>
+    </div>
+    {% endif %}
     <div class="quick-success__actions">
-      <a class="btn btn--primary" href="{{ url_for('weight_quick', animal_id=animal.id) }}">{{ icon('weight', 18) }} Pesar otro</a>
-      <a class="btn btn--ghost" href="{{ url_for('animals_list', estado='Activo') }}">Volver a la lista</a>
+      <a class="btn btn--{{ 'primary' if not pending_animals else 'ghost' }}" href="{{ url_for('animals_list', estado='Activo') }}">Volver a la lista</a>
     </div>
     <p class="quick-success__edit">
       <a href="{{ url_for('animal_detail', animal_id=animal.id, ok='peso_creado') }}#pesos">Ver ficha</a>
