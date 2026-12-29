@@ -408,6 +408,17 @@ def clean_block(value: object, max_len: int = 1000) -> str:
     return text[:max_len]
 
 
+_DOSE_NUMERIC_RE = re.compile(r"^\d+(?:[.,]\d+)?$")
+
+
+def normalize_dose(value: object) -> str:
+    """Dosis en ml: si se escribe solo el número, se añade la unidad."""
+    text = clean_line(value, 80)
+    if text and _DOSE_NUMERIC_RE.fullmatch(text):
+        return clean_line(f"{text} ml", 80)
+    return text
+
+
 def _operator(value: object) -> str:
     return clean_line(value, 100) or OPERADOR_POR_DEFECTO
 
@@ -571,7 +582,7 @@ def validate_sanitation_form(
         clean_line(value, 120)
         for value in _form_values(form, "san_vaccine_product")
     ]
-    doses = [clean_line(value, 80) for value in _form_values(form, "san_vaccine_dose")]
+    doses = [normalize_dose(value) for value in _form_values(form, "san_vaccine_dose")]
     lots = [clean_line(value, 80) for value in _form_values(form, "san_vaccine_lot")]
     next_dues = [
         clean_line(value, 20)
@@ -622,7 +633,7 @@ def validate_vaccination_form(form: dict) -> tuple[dict, dict]:
     data = {
         "date": clean_line(form.get("date"), 10),
         "product": clean_line(form.get("product"), 120),
-        "dose": clean_line(form.get("dose"), 80),
+        "dose": normalize_dose(form.get("dose")),
         "vaccine_lot": clean_line(form.get("vaccine_lot"), 80),
         "operator": clean_line(form.get("operator"), 100),
         "next_due_date": clean_line(form.get("next_due_date"), 10),

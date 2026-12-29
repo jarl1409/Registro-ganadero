@@ -389,7 +389,7 @@
             <tr>
               <th scope="col">Fecha</th>
               <th scope="col">Producto</th>
-              <th scope="col">Dosis / lote</th>
+              <th scope="col">Dosis (ml) / lote</th>
               <th scope="col">Próxima dosis</th>
               <th scope="col">Operador</th>
               <th scope="col"><span class="sr-only">Acciones</span></th>
@@ -474,9 +474,9 @@
         </div>
         <div class="form-grid">
           <div class="field">
-            <label for="vacuna-dose">Dosis <span class="field-optional">opcional</span></label>
+            <label for="vacuna-dose">Dosis (ml) <span class="field-optional">opcional</span></label>
             <input id="vacuna-dose" name="dose" type="text" value="{{ vaccination_form.dose }}" maxlength="80"
-                   autocomplete="off" placeholder="Ej.: 2 ml" class="{% if vaccination_errors.dose %}is-invalid{% endif %}">
+                   autocomplete="off" inputmode="decimal" placeholder="Ej.: 2" class="{% if vaccination_errors.dose %}is-invalid{% endif %}">
             {% if vaccination_errors.dose %}<p class="field-error">{{ vaccination_errors.dose }}</p>{% endif %}
           </div>
           <div class="field">

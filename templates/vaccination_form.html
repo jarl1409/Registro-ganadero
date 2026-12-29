@@ -56,9 +56,9 @@
 
     <div class="form-grid">
       <div class="field">
-        <label for="edit-vacuna-dose">Dosis <span class="field-optional">opcional</span></label>
+        <label for="edit-vacuna-dose">Dosis (ml) <span class="field-optional">opcional</span></label>
         <input id="edit-vacuna-dose" name="dose" type="text" value="{{ form.dose }}" maxlength="80" autocomplete="off"
-               class="{% if errors.dose %}is-invalid{% endif %}">
+               inputmode="decimal" placeholder="Ej.: 2" class="{% if errors.dose %}is-invalid{% endif %}">
         {% if errors.dose %}<p class="field-error">{{ errors.dose }}</p>{% endif %}
       </div>
 

@@ -36,10 +36,10 @@
             </div>
             <div class="sanitation-subgrid">
               <div class="field">
-                <label for="{{ san_prefix }}-vaccine-dose-{{ loop.index }}">Dosis <span class="field-optional">opcional</span></label>
+                <label for="{{ san_prefix }}-vaccine-dose-{{ loop.index }}">Dosis (ml) <span class="field-optional">opcional</span></label>
                 <input id="{{ san_prefix }}-vaccine-dose-{{ loop.index }}" name="san_vaccine_dose" type="text"
-                       value="{{ vaccine.dose }}" maxlength="80" autocomplete="off"
-                       placeholder="Ej.: 2 ml">
+                       value="{{ vaccine.dose }}" maxlength="80" autocomplete="off" inputmode="decimal"
+                       placeholder="Ej.: 2">
               </div>
               <div class="field">
                 <label for="{{ san_prefix }}-vaccine-lot-{{ loop.index }}">Lote <span class="field-optional">opcional</span></label>
@@ -70,9 +70,9 @@
             </div>
             <div class="sanitation-subgrid">
               <div class="field">
-                <label for="{{ san_prefix }}-vaccine-dose-__INDEX__">Dosis <span class="field-optional">opcional</span></label>
+                <label for="{{ san_prefix }}-vaccine-dose-__INDEX__">Dosis (ml) <span class="field-optional">opcional</span></label>
                 <input id="{{ san_prefix }}-vaccine-dose-__INDEX__" name="san_vaccine_dose" type="text"
-                       maxlength="80" autocomplete="off" placeholder="Ej.: 2 ml">
+                       maxlength="80" autocomplete="off" inputmode="decimal" placeholder="Ej.: 2">
               </div>
               <div class="field">
                 <label for="{{ san_prefix }}-vaccine-lot-__INDEX__">Lote <span class="field-optional">opcional</span></label>

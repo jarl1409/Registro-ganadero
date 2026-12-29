@@ -228,7 +228,15 @@ def test_validate_vaccination_form():
     )
     assert errors == {}
     assert data["product"] == "Fiebre aftosa"
+    assert data["dose"] == "2 ml"
     assert data["next_due_date"] == "2020-11-01"
+
+    for raw, expected in (("2", "2 ml"), ("2,5", "2,5 ml"), ("3.5", "3.5 ml"), ("", "")):
+        data, errors = validate_vaccination_form(
+            {"date": "2020-05-01", "product": "X", "dose": raw, "operator": ""}
+        )
+        assert errors == {}
+        assert data["dose"] == expected
 
     data, errors = validate_vaccination_form(
         {
