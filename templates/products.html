@@ -4,22 +4,13 @@
 {% block title %}Productos y fórmulas{% endblock %}
 
 {% macro product_fields(f, errs, prefix) %}
-<div class="form-grid">
-  <div class="field">
-    <label for="{{ prefix }}-name">Nombre canónico <span class="req" aria-hidden="true">*</span></label>
-    <input id="{{ prefix }}-name" name="name" type="text" value="{{ f['name'] }}" maxlength="120" required autocomplete="off"
-           class="{% if errs.get('name') %}is-invalid{% endif %}"
-           {% if errs.get('name') %}aria-invalid="true" aria-describedby="{{ prefix }}-name-error"{% endif %}>
-    {% if errs.get('name') %}<p class="field-error" id="{{ prefix }}-name-error">{{ errs.get('name') }}</p>{% endif %}
-  </div>
-  <div class="field">
-    <label for="{{ prefix }}-aliases">Alias <span class="field-optional">opcional</span></label>
-    <input id="{{ prefix }}-aliases" name="aliases" type="text" value="{{ f['aliases'] }}" maxlength="400" autocomplete="off"
-           placeholder="Ej.: Delcifox, Delcinfox 40" class="{% if errs.get('aliases') %}is-invalid{% endif %}"
-           {% if errs.get('aliases') %}aria-invalid="true" aria-describedby="{{ prefix }}-aliases-error"{% endif %}>
-    {% if errs.get('aliases') %}<p class="field-error" id="{{ prefix }}-aliases-error">{{ errs.get('aliases') }}</p>{% endif %}
-    <p class="field-help">Sepáralos con coma. Si escribes un alias al vacunar o en el saneamiento, se guarda el nombre canónico.</p>
-  </div>
+<div class="field">
+  <label for="{{ prefix }}-name">Nombre <span class="req" aria-hidden="true">*</span></label>
+  <input id="{{ prefix }}-name" name="name" type="text" value="{{ f['name'] }}" maxlength="120" required autocomplete="off"
+         class="{% if errs.get('name') %}is-invalid{% endif %}"
+         {% if errs.get('name') %}aria-invalid="true" aria-describedby="{{ prefix }}-name-error"{% endif %}>
+  {% if errs.get('name') %}<p class="field-error" id="{{ prefix }}-name-error">{{ errs.get('name') }}</p>{% endif %}
+  <p class="field-help">Al vacunar o en el saneamiento se reconoce este nombre sin distinguir mayúsculas.</p>
 </div>
 
 <div class="form-grid">
@@ -83,7 +74,7 @@
   <div>
     <p class="eyebrow">Catálogo y dosis</p>
     <h1>Productos y fórmulas</h1>
-    <p class="lede">Edita los nombres canónicos, alias y fórmulas de tus productos. Las sugerencias de dosis se calculan automáticamente al pesaje y en las vacunaciones; el campo Dosis (ml) siempre queda editable.</p>
+    <p class="lede">Edita el nombre y la fórmula de tus productos. Las sugerencias de dosis se calculan automáticamente al pesaje y en las vacunaciones; el campo Dosis (ml) siempre queda editable.</p>
   </div>
 </section>
 
@@ -100,10 +91,6 @@
       <span class="chip chip--{{ 'later' if p.is_active else 'neutral' }}">{{ 'Activo' if p.is_active else 'Desactivado' }}</span>
     </div>
     <p class="product-card__formula">{{ icon('syringe', 16) }} <span>{{ p.description }}</span></p>
-    {% if p.aliases %}
-    <p class="product-card__aliases">Alias: {{ p.aliases }}</p>
-    {% endif %}
-
     {% if errs %}
     <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los campos marcados antes de guardar.</div>
     {% endif %}

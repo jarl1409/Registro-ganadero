@@ -106,6 +106,34 @@
 </section>
 {% endif %}
 
+{% if low_stock_supplies %}
+<section class="card low-stock-card" aria-labelledby="titulo-stock-bajo">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Inventario</p>
+      <h2 id="titulo-stock-bajo">Insumos con stock bajo</h2>
+      <p class="card-sub">{{ low_stock_supplies|length }} insumo{{ 's' if low_stock_supplies|length != 1 }} en o bajo el mínimo configurado.</p>
+    </div>
+    <a class="btn btn--small btn--ghost" href="{{ url_for('insumos') }}">Ver insumos {{ icon('arrow-right', 15) }}</a>
+  </div>
+  <ul class="low-stock-list">
+    {% for supply in low_stock_supplies[:5] %}
+    <li>
+      <a href="{{ url_for('insumo_detail', supply_id=supply.id) }}">
+        <span>
+          <strong>{{ supply.name }}</strong>
+          <small>{{ supply.category }} · mínimo {{ supply.min_stock|num(2) }} {{ supply.unit }}</small>
+        </span>
+        <span class="chip chip--{{ 'overdue' if supply.snapshot.status == 'out' else 'soon' }}">
+          {{ 'Agotado' if supply.snapshot.status == 'out' else 'Stock bajo' }}: {{ supply.snapshot.stock|num(2) }} {{ supply.unit }}
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% if stats.total_animals == 0 %}
 <section class="card onboarding">
   <div class="onboarding__art" aria-hidden="true">{{ icon('cow', 48) }}</div>

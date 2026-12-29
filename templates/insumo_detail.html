@@ -1,0 +1,294 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ supply.name }} · Insumos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('insumos') }}">{{ icon('arrow-left', 16) }} Insumos</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ supply.name }}</span>
+</div>
+
+<section class="page-head page-head--compact supply-detail-head">
+  <div>
+    <p class="eyebrow">{{ supply.category }} · Unidad base: {{ supply.unit }}</p>
+    <h1>{{ supply.name }}</h1>
+    <p class="lede">
+      {% if supply.product_name %}Vinculado al producto <a href="{{ url_for('products') }}#producto-{{ supply.product_id }}">{{ supply.product_name }}</a>.{% else %}Sin producto vinculado en el catálogo.{% endif %}
+      {% if supply.notes %}<br>{{ supply.notes }}{% endif %}
+    </p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--primary" href="{{ url_for('purchase_new', insumo=supply.id) }}">{{ icon('plus', 18) }} Registrar compra</a>
+    <a class="btn btn--ghost" href="{{ url_for('insumo_edit', supply_id=supply.id) }}">{{ icon('pencil', 18) }} Editar</a>
+    {% if snapshot.movements_count == 0 %}
+    <form method="post" action="{{ url_for('insumo_delete', supply_id=supply.id) }}" data-confirm="¿Eliminar el insumo {{ supply.name }}?">
+      <button class="btn btn--danger btn--small" type="submit">{{ icon('trash', 16) }} Eliminar</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+{% if snapshot.status == 'out' %}
+<div class="notice notice--error" role="status">
+  <span class="notice__icon" aria-hidden="true">!</span>
+  <p>Este insumo está agotado (stock {{ snapshot.stock|num(2) }} {{ supply.unit }}). Registra una compra o revisa los movimientos.</p>
+</div>
+{% elif snapshot.status == 'low' %}
+<div class="notice notice--error" role="status">
+  <span class="notice__icon" aria-hidden="true">!</span>
+  <p>Stock bajo: {{ snapshot.stock|num(2) }} {{ supply.unit }} y el mínimo configurado es {{ supply.min_stock|num(2) }} {{ supply.unit }}.</p>
+</div>
+{% endif %}
+
+<section class="stats-grid supply-stats" aria-label="Resumen del insumo">
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Stock actual</span>
+      <span class="stat-card__icon stat-card__icon--aqua">{{ icon('database', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ snapshot.stock|num(2) }} <small class="stat-card__unit">{{ supply.unit }}</small></p>
+    <p class="stat-card__foot">Mínimo: {{ supply.min_stock|num(2) }} {{ supply.unit }}</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Costo promedio ponderado</span>
+      <span class="stat-card__icon stat-card__icon--lagoon">{{ icon('trend', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{% if snapshot.avg_cost is not none %}{{ snapshot.avg_cost|num(2) }}{% else %}—{% endif %} <small class="stat-card__unit">/{{ supply.unit }}</small></p>
+    <p class="stat-card__foot">{% if snapshot.avg_cost is not none %}Calculado con entradas y stock inicial{% else %}Registra una compra o costo inicial{% endif %}</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Valor del stock</span>
+      <span class="stat-card__icon stat-card__icon--amber">{{ icon('tag', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{% if snapshot.stock_value is not none %}{{ snapshot.stock_value|num(2) }}{% else %}—{% endif %}</p>
+    <p class="stat-card__foot">Stock actual × costo promedio</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Consumo del periodo</span>
+      <span class="stat-card__icon stat-card__icon--rust">{{ icon('list', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ period_quantity|num(2) }} <small class="stat-card__unit">{{ supply.unit }}</small></p>
+    <p class="stat-card__foot">
+      {% if period_cost is not none %}{{ period_cost|num(2) }} en costos · {% endif %}
+      {{ period_start|fecha }} a {{ period_end|fecha }}
+    </p>
+  </article>
+</section>
+
+<div class="supply-detail-grid">
+  <section class="card" aria-labelledby="titulo-salida">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">Salidas manuales</p>
+        <h2 id="titulo-salida">Registrar consumo</h2>
+        <p class="card-sub">Para saneamiento, alimentación, materiales o cualquier salida que no sea vacunación.</p>
+      </div>
+    </div>
+    <form method="post" action="{{ url_for('insumo_salida_create', supply_id=supply.id) }}">
+      {% if movement_errors %}
+      <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los campos de la salida.</div>
+      {% endif %}
+      <div class="form-grid">
+        <div class="field">
+          <label for="salida-date">Fecha</label>
+          <input id="salida-date" name="date" type="date" required value="{{ movement_form.date|fecha_iso }}" max="{{ today_iso }}"
+                 class="{% if movement_errors.get('date') %}is-invalid{% endif %}">
+          {% if movement_errors.get('date') %}<p class="field-error">{{ movement_errors.get('date') }}</p>{% endif %}
+        </div>
+        <div class="field">
+          <label for="salida-quantity">Cantidad ({{ supply.unit }})</label>
+          <input id="salida-quantity" name="quantity" type="number" inputmode="decimal" step="0.01" min="0" required
+                 value="{{ movement_form.quantity }}" placeholder="Ej.: 5"
+                 class="{% if movement_errors.get('quantity') %}is-invalid{% endif %}">
+          {% if movement_errors.get('quantity') %}<p class="field-error">{{ movement_errors.get('quantity') }}</p>{% endif %}
+        </div>
+      </div>
+      <div class="field">
+        <label for="salida-notes">Notas <span class="field-optional">opcional</span></label>
+        <input id="salida-notes" name="notes" type="text" maxlength="500" value="{{ movement_form.notes }}" placeholder="Ej.: Saneamiento lote Norte">
+      </div>
+      <label class="check-line" for="salida-allow-negative">
+        <input id="salida-allow-negative" type="checkbox" name="allow_negative" value="1"{% if movement_form.allow_negative %} checked{% endif %}>
+        <span>Permitir stock negativo si la cantidad supera el stock actual</span>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn--primary btn--small" type="submit">{{ icon('check-plain', 16) }} Registrar salida</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="titulo-ajuste">
+    <div class="card-head">
+      <div>
+        <p class="eyebrow">Conteo físico</p>
+        <h2 id="titulo-ajuste">Ajustar stock</h2>
+        <p class="card-sub">Indica el stock contado y se registra la diferencia como ajuste.</p>
+      </div>
+    </div>
+    <form method="post" action="{{ url_for('insumo_ajuste_create', supply_id=supply.id) }}">
+      {% if adjust_errors %}
+      <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los campos del ajuste.</div>
+      {% endif %}
+      <div class="form-grid">
+        <div class="field">
+          <label for="ajuste-date">Fecha</label>
+          <input id="ajuste-date" name="date" type="date" required value="{{ adjust_form.date|fecha_iso }}" max="{{ today_iso }}"
+                 class="{% if adjust_errors.get('date') %}is-invalid{% endif %}">
+          {% if adjust_errors.get('date') %}<p class="field-error">{{ adjust_errors.get('date') }}</p>{% endif %}
+        </div>
+        <div class="field">
+          <label for="ajuste-counted">Stock contado ({{ supply.unit }})</label>
+          <input id="ajuste-counted" name="counted_stock" type="number" inputmode="decimal" step="0.01" min="0" required
+                 value="{{ adjust_form.counted_stock }}" placeholder="Ej.: 18"
+                 class="{% if adjust_errors.get('counted_stock') %}is-invalid{% endif %}">
+          {% if adjust_errors.get('counted_stock') %}<p class="field-error">{{ adjust_errors.get('counted_stock') }}</p>{% endif %}
+        </div>
+      </div>
+      <div class="field">
+        <label for="ajuste-notes">Notas <span class="field-optional">opcional</span></label>
+        <input id="ajuste-notes" name="notes" type="text" maxlength="500" value="{{ adjust_form.notes }}" placeholder="Ej.: Conteo de fin de mes">
+      </div>
+      <div class="form-actions">
+        <button class="btn btn--primary btn--small" type="submit">{{ icon('check-plain', 16) }} Ajustar stock</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<section class="card" aria-labelledby="titulo-movimientos" id="movimientos">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Historial</p>
+      <h2 id="titulo-movimientos">Movimientos</h2>
+      <p class="card-sub">Entradas por compra, stock inicial, salidas y ajustes. El stock es la suma de todos los movimientos.</p>
+    </div>
+  </div>
+  <form class="period-filter" method="get" action="{{ url_for('insumo_detail', supply_id=supply.id) }}#movimientos" aria-label="Filtrar consumo por fechas">
+    <div class="field">
+      <label for="consumo-desde">Consumo desde</label>
+      <input id="consumo-desde" name="desde" type="date" value="{{ period_start }}" max="{{ today_iso }}">
+    </div>
+    <div class="field">
+      <label for="consumo-hasta">Hasta</label>
+      <input id="consumo-hasta" name="hasta" type="date" value="{{ period_end }}" max="{{ today_iso }}">
+    </div>
+    <button class="btn btn--small btn--soft" type="submit">Calcular</button>
+  </form>
+  {% if movements %}
+  <div class="table-wrap">
+    <table class="table records-table supply-movements-table">
+      <thead>
+        <tr>
+          <th scope="col">Fecha</th>
+          <th scope="col">Tipo</th>
+          <th scope="col">Cantidad</th>
+          <th scope="col">Costo unitario</th>
+          <th scope="col">Valor</th>
+          <th scope="col">Detalle</th>
+          <th scope="col"><span class="sr-only">Acciones</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in movements %}
+        <tr>
+          <td>{{ m.date|fecha }}</td>
+          <td>
+            {% if m.kind == 'apertura' %}<span class="chip chip--neutral">Stock inicial</span>
+            {% elif m.kind == 'entrada' %}<span class="chip chip--later">Entrada</span>
+            {% elif m.kind == 'salida' %}<span class="chip chip--soon">Salida</span>
+            {% else %}<span class="chip chip--today">Ajuste</span>{% endif %}
+          </td>
+          <td class="{% if m.quantity < 0 %}text-down{% endif %}">{{ m.quantity|signo(2) }} <small>{{ supply.unit }}</small></td>
+          <td>
+            {% if m.kind == 'entrada' and m.unit_cost is not none %}{{ m.unit_cost|num(2) }}/{{ supply.unit }}
+            {% elif snapshot.avg_cost is not none and m.kind != 'apertura' %}{{ snapshot.avg_cost|num(2) }}/{{ supply.unit }}
+            {% elif m.unit_cost is not none %}{{ m.unit_cost|num(2) }}/{{ supply.unit }}
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            {% if m.total_cost is not none %}{{ m.total_cost|num(2) }}
+            {% elif snapshot.avg_cost is not none %}{{ ((m.quantity|abs) * snapshot.avg_cost)|num(2) }}
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            {% if m.source_type == 'compra' and m.purchase_id %}
+              <a href="{{ url_for('purchase_detail', purchase_id=m.purchase_id) }}">Compra{% if m.purchase_supplier %} · {{ m.purchase_supplier }}{% endif %}</a>
+            {% elif m.source_type == 'vacunacion' %}
+              <span>Vacunación</span>
+            {% else %}
+              <span>{{ m.notes or '—' }}</span>
+            {% endif %}
+            {% if m.source_type == 'vacunacion' and m.notes %}<small class="muted"> · {{ m.notes }}</small>{% endif %}
+          </td>
+          <td class="table-actions">
+            {% if m.source_type == 'manual' and m.kind in ['salida', 'ajuste'] %}
+            <form method="post" action="{{ url_for('insumo_movement_delete', movement_id=m.id) }}" data-confirm="¿Eliminar este movimiento? El stock se recalculará.">
+              <button class="icon-btn" type="submit" aria-label="Eliminar movimiento">{{ icon('trash', 16) }}</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact">
+    <h3>Sin movimientos todavía</h3>
+    <p>Registra una compra, una salida manual o un ajuste para empezar el historial.</p>
+  </div>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="titulo-presentaciones" id="presentaciones">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Compras</p>
+      <h2 id="titulo-presentaciones">Presentaciones</h2>
+      <p class="card-sub">Empaques en los que compras este insumo. Cada presentación equivale a una cantidad en {{ supply.unit }}.</p>
+    </div>
+  </div>
+  {% if presentations %}
+  <ul class="presentation-list">
+    {% for p in presentations %}
+    <li>
+      <span><strong>{{ p.name }}</strong> <small class="muted">= {{ p.factor|num(2) }} {{ supply.unit }}</small></span>
+      <form method="post" action="{{ url_for('insumo_presentation_delete', presentation_id=p.id) }}" data-confirm="¿Eliminar la presentación {{ p.name }}? Las compras antiguas conservarán su registro.">
+        <button class="icon-btn" type="submit" aria-label="Eliminar presentación {{ p.name }}">{{ icon('trash', 16) }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form class="presentation-form" method="post" action="{{ url_for('insumo_presentation_create', supply_id=supply.id) }}">
+    {% if presentation_errors %}
+    <div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los campos de la presentación.</div>
+    {% endif %}
+    <div class="form-grid">
+      <div class="field">
+        <label for="pres-name">Nombre de la presentación</label>
+        <input id="pres-name" name="name" type="text" maxlength="80" required value="{{ presentation_form.name }}"
+               placeholder="Ej.: Bulto 50 kg, frasco 100 ml, caja 10 unidades"
+               class="{% if presentation_errors.get('name') %}is-invalid{% endif %}">
+        {% if presentation_errors.get('name') %}<p class="field-error">{{ presentation_errors.get('name') }}</p>{% endif %}
+      </div>
+      <div class="field">
+        <label for="pres-factor">Equivale a ({{ supply.unit }})</label>
+        <input id="pres-factor" name="factor" type="number" inputmode="decimal" step="0.01" min="0" required value="{{ presentation_form.factor }}"
+               placeholder="Ej.: 50"
+               class="{% if presentation_errors.get('factor') %}is-invalid{% endif %}">
+        {% if presentation_errors.get('factor') %}<p class="field-error">{{ presentation_errors.get('factor') }}</p>{% endif %}
+        <p class="field-help">Cuántas unidades base trae una presentación. Un bulto de 50 kg para sal (unidad kg) equivale a 50.</p>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn--primary btn--small" type="submit">{{ icon('plus', 16) }} Agregar presentación</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

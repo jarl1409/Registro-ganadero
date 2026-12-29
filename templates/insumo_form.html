@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Editar insumo' if mode == 'edit' else 'Nuevo insumo' }}{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  {% if mode == 'edit' and supply %}
+  <a href="{{ url_for('insumo_detail', supply_id=supply.id) }}">{{ icon('arrow-left', 16) }} {{ supply.name }}</a>
+  {% else %}
+  <a href="{{ url_for('insumos') }}">{{ icon('arrow-left', 16) }} Insumos</a>
+  {% endif %}
+  <span aria-hidden="true">/</span>
+  <span>{{ 'Editar insumo' if mode == 'edit' else 'Nuevo insumo' }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Inventario</p>
+    <h1>{{ 'Editar insumo' if mode == 'edit' else 'Nuevo insumo' }}</h1>
+    <p class="lede">
+      {% if mode == 'edit' %}
+      Ajusta la categoría, el stock mínimo o el producto vinculado de <strong>{{ supply.name }}</strong>.
+      {% else %}
+      Define la unidad base y el stock inicial. Las vacunaciones ya registradas descontarán su dosis automáticamente si vinculas un producto.
+      {% endif %}
+    </p>
+  </div>
+</section>
+
+<div class="form-layout">
+  <form class="card form-card form-card--wide" method="post"
+        action="{{ url_for('insumo_edit', supply_id=supply.id) if mode == 'edit' else url_for('insumo_new') }}">
+    {% if errors %}
+    <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados antes de guardar.</div>
+    {% endif %}
+
+    <div class="field">
+      <label for="insumo-name">Nombre <span class="req" aria-hidden="true">*</span></label>
+      <input id="insumo-name" name="name" type="text" value="{{ form.name }}" maxlength="120" required autocomplete="off"
+             class="{% if errors.get('name') %}is-invalid{% endif %}"
+             {% if errors.get('name') %}aria-invalid="true" aria-describedby="insumo-name-error"{% endif %}>
+      {% if errors.get('name') %}<p class="field-error" id="insumo-name-error">{{ errors.get('name') }}</p>{% endif %}
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="insumo-category">Categoría</label>
+        <select id="insumo-category" name="category">
+          {% for name in categories %}
+          <option value="{{ name }}"{% if form.category == name %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        <p class="field-help">Medicina incluye medicamentos, vacunas y suplementos.</p>
+      </div>
+      <div class="field">
+        <label for="insumo-unit">Unidad base <span class="req" aria-hidden="true">*</span></label>
+        <select id="insumo-unit" name="unit"{% if mode == 'edit' and supply and snapshot is defined and snapshot.movements_count %} disabled{% endif %}>
+          {% for unit in units %}
+          <option value="{{ unit }}"{% if form.unit == unit %} selected{% endif %}>{{ unit }}</option>
+          {% endfor %}
+        </select>
+        {% if mode == 'edit' and snapshot is defined and snapshot.movements_count %}
+        <input type="hidden" name="unit" value="{{ supply.unit }}">
+        <p class="field-help">La unidad no se puede cambiar porque el insumo ya tiene movimientos.</p>
+        {% else %}
+        <p class="field-help">Todo el stock y los consumos se guardan en esta unidad (ej.: kg para sal).</p>
+        {% endif %}
+        {% if errors.get('unit') %}<p class="field-error">{{ errors.get('unit') }}</p>{% endif %}
+      </div>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="insumo-min">Stock mínimo <span class="field-optional">opcional</span></label>
+        <input id="insumo-min" name="min_stock" type="number" inputmode="decimal" step="0.01" min="0"
+               value="{{ form.min_stock }}" placeholder="Ej.: 5"
+               class="{% if errors.get('min_stock') %}is-invalid{% endif %}">
+        {% if errors.get('min_stock') %}<p class="field-error">{{ errors.get('min_stock') }}</p>{% endif %}
+        <p class="field-help">El panel avisará cuando el stock baje de este valor.</p>
+      </div>
+      <div class="field">
+        <label for="insumo-product">Producto del catálogo <span class="field-optional">opcional</span></label>
+        <select id="insumo-product" name="product_id">
+          <option value="">Sin vínculo</option>
+          {% for product in products %}
+          <option value="{{ product.id }}"{% if form.product_id|string == product.id|string %} selected{% endif %}>{{ product.name }}</option>
+          {% endfor %}
+        </select>
+        {% if errors.get('product_id') %}<p class="field-error">{{ errors.get('product_id') }}</p>{% endif %}
+        <p class="field-help">Si lo vinculas, las vacunaciones con ese producto y dosis en ml descuentan stock automáticamente.</p>
+      </div>
+    </div>
+
+    {% if mode == 'new' %}
+    <div class="supply-opening">
+      <h2>{{ icon('database', 18) }} Stock inicial</h2>
+      <p class="field-help">Es la cantidad que tenías <strong>antes</strong> de las vacunaciones ya registradas. Esas dosis se descontarán de este stock inicial.</p>
+      {% if history and history.count %}
+      <div class="form-alert form-alert--small" role="status">
+        {{ icon('info', 16) }}
+        Consumo histórico detectado: {{ history.total|num(2) }} {{ form.unit }} en {{ history.count }} vacunación{{ 'es' if history.count != 1 }} (desde {{ history.earliest_date|fecha }}). El stock inicial debe ser al menos esa cantidad.
+      </div>
+      {% endif %}
+      <div class="form-grid">
+        <div class="field">
+          <label for="insumo-initial">Stock inicial ({{ form.unit }}){% if history and history.count %} <span class="req" aria-hidden="true">*</span>{% endif %}</label>
+          <input id="insumo-initial" name="initial_quantity" type="number" inputmode="decimal" step="0.01" min="0"
+                 value="{{ form.initial_quantity }}" placeholder="Ej.: 100" data-supply-initial
+                 class="{% if errors.get('initial_quantity') %}is-invalid{% endif %}">
+          {% if errors.get('initial_quantity') %}<p class="field-error">{{ errors.get('initial_quantity') }}</p>{% endif %}
+        </div>
+        <div class="field">
+          <label for="insumo-initial-date">Fecha del stock inicial</label>
+          <input id="insumo-initial-date" name="initial_date" type="date" value="{{ form.initial_date|fecha_iso }}" max="{{ today_iso }}"
+                 class="{% if errors.get('initial_date') %}is-invalid{% endif %}">
+          {% if errors.get('initial_date') %}<p class="field-error">{{ errors.get('initial_date') }}</p>{% endif %}
+        </div>
+      </div>
+      <div class="field">
+        <label for="insumo-initial-cost">Costo unitario inicial (por {{ form.unit }}) <span class="field-optional">opcional</span></label>
+        <input id="insumo-initial-cost" name="initial_unit_cost" type="number" inputmode="decimal" step="0.01" min="0"
+               value="{{ form.initial_unit_cost }}" placeholder="Ej.: 250"
+               class="{% if errors.get('initial_unit_cost') %}is-invalid{% endif %}">
+        {% if errors.get('initial_unit_cost') %}<p class="field-error">{{ errors.get('initial_unit_cost') }}</p>{% endif %}
+        <p class="field-help">Sirve para valorizar el stock y calcular el costo de lo consumido hasta que registres compras.</p>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="field">
+      <label for="insumo-notes">Notas <span class="field-optional">opcional</span></label>
+      <textarea id="insumo-notes" name="notes" rows="3" maxlength="500">{{ form.notes }}</textarea>
+    </div>
+
+    <div class="form-actions">
+      <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Crear insumo' }}</button>
+      <a class="btn btn--ghost" href="{{ url_for('insumo_detail', supply_id=supply.id) if mode == 'edit' and supply else url_for('insumos') }}">Cancelar</a>
+    </div>
+  </form>
+
+  <aside class="form-aside">
+    <div class="card tip-card tip-card--soft">
+      <span class="tip-card__icon" aria-hidden="true">{{ icon('info', 22) }}</span>
+      <h2>Unidades y categorías</h2>
+      <p><strong>Medicina</strong>: medicamentos, vacunas y suplementos. <strong>Alimento</strong>: sal mineral, concentrados y forrajes. <strong>Materiales</strong> y <strong>Herramientas</strong> para insumos de trabajo; <strong>Otro</strong> si no encaja.</p>
+      <p>Las presentaciones (bulto de 50 kg, frasco de 100 ml) se agregan después en la ficha del insumo y se usan al registrar compras.</p>
+    </div>
+  </aside>
+</div>
+{% endblock %}

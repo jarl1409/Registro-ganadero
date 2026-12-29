@@ -591,21 +591,6 @@ def normalize_product_key(value: object) -> str:
     return re.sub(r"[^a-z0-9]+", "", text.lower())
 
 
-def parse_product_aliases(value: object) -> list[str]:
-    """Lista de alias escritos separados por coma, punto y coma o salto de línea."""
-    text = _text(value).replace("\r", "\n")
-    aliases: list[str] = []
-    seen: set[str] = set()
-    for part in re.split(r"[\n,;]+", text):
-        alias = clean_line(part, 120)
-        key = normalize_product_key(alias)
-        if not key or key == "vacunacion" or key in seen:
-            continue
-        seen.add(key)
-        aliases.append(alias)
-    return aliases
-
-
 def parse_product_options(value: object) -> tuple[list[float], bool]:
     """Dosis fijas en ml. Devuelve (valores únicos, hubo_texto_inválido)."""
     if isinstance(value, (list, tuple)):
@@ -656,21 +641,14 @@ def parse_product_formula_options(product: dict) -> list[float]:
 
 
 def resolve_product_name(raw: object, products: list[dict]) -> str:
-    """Devuelve el nombre canónico si el texto coincide con un producto o alias."""
+    """Devuelve el nombre guardado del producto si el texto coincide con uno."""
     cleaned = clean_line(raw, 120)
     key = normalize_product_key(cleaned)
     if not key or key == "vacunacion":
         return cleaned
     for product in products:
         name = clean_line(product.get("name"), 120)
-        if not name:
-            continue
-        keys = [normalize_product_key(name)]
-        keys.extend(
-            normalize_product_key(alias)
-            for alias in parse_product_aliases(product.get("aliases"))
-        )
-        if key in keys:
+        if name and normalize_product_key(name) == key:
             return name
     return cleaned
 
@@ -678,14 +656,10 @@ def resolve_product_name(raw: object, products: list[dict]) -> str:
 def product_formula_payload(product: dict) -> dict:
     """Datos de fórmula para que el navegador calcule sugerencias de dosis."""
     formula_type = product.get("formula_type") or "none"
-    keys = [normalize_product_key(product.get("name"))]
-    keys.extend(
-        normalize_product_key(alias)
-        for alias in parse_product_aliases(product.get("aliases"))
-    )
+    key = normalize_product_key(product.get("name"))
     return {
         "name": clean_line(product.get("name"), 120),
-        "keys": [key for key in keys if key],
+        "keys": [key] if key else [],
         "type": formula_type,
         "dose_ml": product.get("dose_ml"),
         "per_kg": product.get("per_kg"),
@@ -751,14 +725,8 @@ def validate_product_form(form: dict) -> tuple[dict, dict]:
 
     name = clean_line(form.get("name"), 120)
     own_key = normalize_product_key(name)
-    aliases = [
-        alias
-        for alias in parse_product_aliases(form.get("aliases"))
-        if normalize_product_key(alias) != own_key
-    ]
     data = {
         "name": name,
-        "aliases": ", ".join(aliases),
         "formula_type": formula_type,
         "dose_ml": None,
         "per_kg": None,
@@ -1046,4 +1014,282 @@ def validate_vaccination_form(form: dict) -> tuple[dict, dict]:
         data["operator"] = _operator(data["operator"])
         if not data["next_due_date"]:
             data["next_due_date"] = None
+    return data, errors
+
+
+
+# ---------------------------------------------------------------------------
+# Insumos: categorías, unidades, presentaciones, movimientos y costos
+# ---------------------------------------------------------------------------
+
+SUPPLY_CATEGORIES = ("Medicina", "Alimento", "Materiales", "Herramientas", "Otro")
+SUPPLY_UNITS = ("kg", "g", "L", "ml", "unidad", "dosis")
+SUPPLY_MOVEMENT_KINDS = ("apertura", "entrada", "salida", "ajuste")
+
+_DOSE_ML_RE = re.compile(
+    r"^\s*(\d+(?:[.,]\d+)?)\s*(ml|cc|mililitros?|mililitro)?\s*$", re.IGNORECASE
+)
+
+
+def parse_dose_ml(value: object) -> float | None:
+    """Interpreta una dosis textual en ml («5 ml», «2,5»); None si no es numérica."""
+    text = clean_line(value, 80)
+    if not text:
+        return None
+    match = _DOSE_ML_RE.fullmatch(text)
+    if not match:
+        return None
+    try:
+        number = float(match.group(1).replace(",", "."))
+    except ValueError:
+        return None
+    if not math.isfinite(number) or number <= 0:
+        return None
+    return round(number, 3)
+
+
+def dose_in_supply_unit(value: object, unit: str) -> float | None:
+    """Convierte una dosis en ml a la unidad base del insumo (ml o L)."""
+    ml = parse_dose_ml(value)
+    if ml is None:
+        return None
+    if unit == "ml":
+        return ml
+    if unit == "L":
+        return round(ml / 1000.0, 6)
+    return None
+
+
+def parse_supply_number(
+    value: object, *, allow_zero: bool = False, max_value: float = 1000000.0
+) -> float | None:
+    raw = clean_line(value, 30)
+    if not raw:
+        return None
+    if "," in raw and "." in raw:
+        text = raw.replace(".", "").replace(",", ".")
+    elif "," in raw:
+        text = raw.replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", raw):
+        text = raw.replace(".", "")
+    else:
+        text = raw
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    if not math.isfinite(number) or number > max_value:
+        return None
+    if number < 0 or (number == 0 and not allow_zero):
+        return None
+    return round(number, 4)
+
+
+def format_number_input(value: object, decimals: int = 4) -> str:
+    """Número para un input type=number (punto decimal, sin ceros sobrantes)."""
+    if value is None or value == "":
+        return ""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if not math.isfinite(number):
+        return ""
+    text = f"{number:.{decimals}f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def format_quantity(value: object, decimals: int = 2) -> str:
+    """Cantidad con coma decimal y sin ceros sobrantes."""
+    if value is None or value == "":
+        return "—"
+    text = format_number(value, decimals)
+    if text == "—":
+        return text
+    if "," in text:
+        text = text.rstrip("0").rstrip(",")
+    return text
+
+
+def calculate_supply_stock(movements: list[dict]) -> dict:
+    """Stock actual y costo promedio ponderado a partir de los movimientos.
+
+    Los movimientos guardan cantidad con signo en la unidad base: entradas y
+    aperturas positivas, salidas negativas y ajustes positivos o negativos.
+    """
+    stock = 0.0
+    cost_quantity = 0.0
+    cost_total = 0.0
+    for movement in movements:
+        try:
+            quantity = float(movement.get("quantity") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(quantity):
+            continue
+        stock += quantity
+        if movement.get("kind") in ("entrada", "apertura") and quantity > 0:
+            total_cost = movement.get("total_cost")
+            if total_cost is None or total_cost == "":
+                unit_cost = movement.get("unit_cost")
+                if unit_cost is not None and unit_cost != "":
+                    try:
+                        total_cost = abs(quantity) * float(unit_cost)
+                    except (TypeError, ValueError):
+                        total_cost = None
+            if total_cost is not None and total_cost != "":
+                try:
+                    total = float(total_cost)
+                except (TypeError, ValueError):
+                    total = None
+                if total is not None and math.isfinite(total):
+                    cost_quantity += abs(quantity)
+                    cost_total += abs(total)
+    average = (cost_total / cost_quantity) if cost_quantity > 0 else None
+    stock_rounded = round(stock, 4)
+    return {
+        "stock": stock_rounded,
+        "avg_cost": average,
+        "stock_value": (stock_rounded * average) if average is not None else None,
+    }
+
+
+def calculate_supply_consumption(
+    movements: list[dict], start: str | None = None, end: str | None = None
+) -> float:
+    """Cantidad total consumida (salidas) en el rango de fechas inclusive."""
+    total = 0.0
+    for movement in movements:
+        if movement.get("kind") != "salida":
+            continue
+        day = (movement.get("date") or "")[:10]
+        if start and day < start:
+            continue
+        if end and day > end:
+            continue
+        try:
+            quantity = float(movement.get("quantity") or 0)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(quantity):
+            total += abs(quantity)
+    return round(total, 4)
+
+
+def supply_status(stock: object, min_stock: object) -> str:
+    """Estado visual: agotado, bajo o ok."""
+    try:
+        current = float(stock)
+        minimum = float(min_stock or 0)
+    except (TypeError, ValueError):
+        return "ok"
+    if current <= 0:
+        return "out"
+    if minimum > 0 and current < minimum:
+        return "low"
+    return "ok"
+
+
+def validate_supply_form(form: dict) -> tuple[dict, dict]:
+    """Valida alta/edición de un insumo."""
+    category = clean_line(form.get("category"), 20) or "Medicina"
+    if category not in SUPPLY_CATEGORIES:
+        category = "Medicina"
+    unit = clean_line(form.get("unit"), 10) or "ml"
+    if unit not in SUPPLY_UNITS:
+        unit = "ml"
+    product_raw = clean_line(form.get("product_id"), 20)
+    product_id = int(product_raw) if product_raw.isdigit() else None
+    min_raw = clean_line(form.get("min_stock"), 30)
+    min_stock = 0.0
+    errors: dict[str, str] = {}
+    data = {
+        "name": clean_line(form.get("name"), 120),
+        "category": category,
+        "unit": unit,
+        "min_stock": 0.0,
+        "product_id": product_id,
+        "notes": clean_block(form.get("notes"), 500),
+        "initial_quantity": None,
+        "initial_unit_cost": None,
+        "initial_date": "",
+    }
+    if not data["name"]:
+        errors["name"] = "El nombre del insumo es obligatorio."
+    if min_raw:
+        parsed = parse_supply_number(min_raw, allow_zero=True)
+        if parsed is None:
+            errors["min_stock"] = "El stock mínimo debe ser un número mayor o igual que 0."
+        else:
+            min_stock = parsed
+    data["min_stock"] = min_stock
+
+    initial_raw = clean_line(form.get("initial_quantity"), 30)
+    if initial_raw:
+        parsed = parse_supply_number(initial_raw, allow_zero=True)
+        if parsed is None:
+            errors["initial_quantity"] = "El stock inicial debe ser un número mayor o igual que 0."
+        else:
+            data["initial_quantity"] = parsed
+    cost_raw = clean_line(form.get("initial_unit_cost"), 30)
+    if cost_raw:
+        parsed = parse_supply_number(cost_raw, allow_zero=True)
+        if parsed is None:
+            errors["initial_unit_cost"] = "El costo unitario debe ser un número mayor o igual que 0."
+        else:
+            data["initial_unit_cost"] = parsed
+    date_raw = clean_line(form.get("initial_date"), 20)
+    if date_raw:
+        parsed_date = parse_input_date(date_raw)
+        if parsed_date is None:
+            errors["initial_date"] = "Usa una fecha válida (dd/mm/aaaa)."
+        elif parsed_date > date.today():
+            errors["initial_date"] = "La fecha del stock inicial no puede ser futura."
+        else:
+            data["initial_date"] = parsed_date.isoformat()
+    if data["initial_quantity"] and not data["initial_date"] and "initial_date" not in errors:
+        errors["initial_date"] = "Indica la fecha del stock inicial."
+    return data, errors
+
+
+def validate_presentation_form(form: dict) -> tuple[dict, dict]:
+    data = {
+        "name": clean_line(form.get("name"), 80),
+        "factor": None,
+    }
+    errors: dict[str, str] = {}
+    if not data["name"]:
+        errors["name"] = "El nombre de la presentación es obligatorio."
+    factor = parse_supply_number(form.get("factor"))
+    if factor is None:
+        errors["factor"] = "Indica cuántas unidades base trae (ej.: 50 para un bulto de 50 kg)."
+    else:
+        data["factor"] = factor
+    return data, errors
+
+
+def validate_manual_movement_form(form: dict, need_quantity: bool = True) -> tuple[dict, dict]:
+    """Valida una salida manual, un ajuste o la cabecera de una compra."""
+    data = {
+        "date": clean_line(form.get("date"), 20),
+        "quantity": None,
+        "notes": clean_block(form.get("notes"), 500),
+    }
+    errors: dict[str, str] = {}
+    if not data["date"]:
+        errors["date"] = "La fecha es obligatoria."
+    else:
+        parsed = parse_input_date(data["date"])
+        if parsed is None:
+            errors["date"] = "Usa una fecha válida (dd/mm/aaaa)."
+        elif parsed > date.today():
+            errors["date"] = "La fecha no puede ser futura."
+        else:
+            data["date"] = parsed.isoformat()
+    if need_quantity:
+        quantity = parse_supply_number(form.get("quantity"))
+        if quantity is None:
+            errors["quantity"] = "Indica una cantidad mayor que 0."
+        else:
+            data["quantity"] = quantity
     return data, errors

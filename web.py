@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import date
+from datetime import date, timedelta
 
 from flask import (
     Flask,
@@ -37,12 +37,30 @@ NOTICES_OK = {
     "producto_creado": "Producto agregado al catálogo.",
     "producto_actualizado": "Producto y fórmula actualizados.",
     "producto_estado": "Estado del producto actualizado.",
+    "insumo_creado": "Insumo creado con su stock inicial.",
+    "insumo_actualizado": "Insumo actualizado.",
+    "insumo_eliminado": "Insumo eliminado.",
+    "presentacion_creada": "Presentación agregada.",
+    "presentacion_eliminada": "Presentación eliminada.",
+    "movimiento_creado": "Movimiento registrado.",
+    "movimiento_eliminado": "Movimiento eliminado y stock recalculado.",
+    "compra_creada": "Compra registrada; el stock y los costos se actualizaron.",
+    "compra_actualizada": "Compra actualizada; el stock y los costos se recalcularon.",
+    "compra_eliminada": "Compra eliminada; el stock se revirtió.",
 }
 
 NOTICES_ERROR = {
     "peso_duplicado": "Ya existe un pesaje para ese animal en esa fecha. Edita el registro existente.",
     "datos_invalidos": "No se pudo completar la operación.",
 }
+
+NOTICES_ERROR.update(
+    {
+        "insumo_con_movimientos": "No se puede eliminar un insumo con movimientos o compras asociadas.",
+        "movimiento_protegido": "Ese movimiento se gestiona desde su vacunación o compra de origen.",
+        "compra_stock_negativo": "No se eliminó la compra porque el stock quedaría negativo en algún insumo. Ajusta primero el stock.",
+    }
+)
 
 INTEGRITY_ERRORS = db.DB_INTEGRITY_ERRORS
 
@@ -175,7 +193,6 @@ def _product_catalog_payload(conn) -> list[dict]:
 def _product_form_defaults() -> dict:
     return {
         "name": "",
-        "aliases": "",
         "formula_type": "none",
         "dose_ml": "",
         "per_kg": "",
@@ -188,7 +205,6 @@ def _product_form_defaults() -> dict:
 def _product_form_from_row(row: dict) -> dict:
     return {
         "name": row.get("name") or "",
-        "aliases": row.get("aliases") or "",
         "formula_type": row.get("formula_type") or "none",
         "dose_ml": domain.format_ml_number(row.get("dose_ml")),
         "per_kg": domain.format_ml_number(row.get("per_kg")),
@@ -201,40 +217,23 @@ def _product_form_from_row(row: dict) -> dict:
 def _product_form_conflicts(
     data: dict, products: list[dict], current_id: int | None = None
 ) -> dict:
-    """Evita nombres canónicos o alias repetidos entre productos."""
+    """Evita nombres repetidos entre productos (sin distinguir mayúsculas)."""
     errors: dict[str, str] = {}
     name_key = domain.normalize_product_key(data.get("name"))
-    aliases = domain.parse_product_aliases(data.get("aliases"))
-    alias_keys = {domain.normalize_product_key(alias): alias for alias in aliases}
+    if not name_key:
+        return errors
     for product in products:
         if current_id is not None and product.get("id") == current_id:
             continue
-        other_keys = {
-            domain.normalize_product_key(product.get("name")): product.get("name")
-        }
-        for alias in domain.parse_product_aliases(product.get("aliases")):
-            other_keys.setdefault(domain.normalize_product_key(alias), alias)
-        if name_key:
-            if domain.normalize_product_key(product.get("name")) == name_key:
-                errors.setdefault(
-                    "name", f"Ya existe un producto llamado «{product.get('name')}»."
-                )
-            elif name_key in other_keys:
-                errors.setdefault(
-                    "name",
-                    f"«{data.get('name')}» ya es un alias de «{product.get('name')}».",
-                )
-        for key, alias in alias_keys.items():
-            if key in other_keys:
-                errors.setdefault(
-                    "aliases",
-                    f"El alias «{alias}» ya pertenece a «{product.get('name')}».",
-                )
+        if domain.normalize_product_key(product.get("name")) == name_key:
+            errors.setdefault(
+                "name", f"Ya existe un producto llamado «{product.get('name')}»."
+            )
     return errors
 
 
 def _canonicalize_stored_products(conn, timestamp: str) -> None:
-    """Aplica alias y nombres canónicos a vacunaciones y resúmenes guardados."""
+    """Aplica los nombres guardados del catálogo a vacunaciones y resúmenes."""
     products = _catalog_products(conn)
     for table, column in (
         ("vaccinations", "product"),
@@ -326,6 +325,709 @@ def _pending_animals_for_date(conn, weight_date: str) -> list[dict]:
         (weight_date,),
     )
     animals.sort(key=lambda item: domain.animal_ear_tag_sort_key(item.get("ear_tag")))
+
+
+# ---------------------------------------------------------------------------
+# Insumos: stock, costos, presentaciones y sincronización con vacunaciones
+# ---------------------------------------------------------------------------
+
+
+def _supply_or_404(conn, supply_id: int) -> dict:
+    supply = db.fetch_one(
+        conn,
+        """
+        SELECT s.*, p.name AS product_name
+        FROM supplies s
+        LEFT JOIN products p ON p.id = s.product_id
+        WHERE s.id = ?
+        """,
+        (supply_id,),
+    )
+    if supply is None:
+        abort(404)
+    return supply
+
+
+def _supply_movements(conn, supply_id: int) -> list[dict]:
+    return db.fetch_all(
+        conn,
+        """
+        SELECT m.*, p.supplier AS purchase_supplier,
+               p.invoice_number AS purchase_invoice
+        FROM supply_movements m
+        LEFT JOIN purchases p ON p.id = m.purchase_id
+        WHERE m.supply_id = ?
+        ORDER BY m.date DESC, m.id DESC
+        """,
+        (supply_id,),
+    )
+
+
+def _supply_snapshot(conn, supply: dict) -> dict:
+    movements = _supply_movements(conn, supply["id"])
+    snapshot = domain.calculate_supply_stock(movements)
+    snapshot["status"] = domain.supply_status(
+        snapshot["stock"], supply.get("min_stock")
+    )
+    snapshot["movements_count"] = len(movements)
+    return snapshot
+
+
+def _supplies_overview(conn, q: str = "", categoria: str = "") -> list[dict]:
+    supplies = db.fetch_all(
+        conn,
+        """
+        SELECT s.*, p.name AS product_name
+        FROM supplies s
+        LEFT JOIN products p ON p.id = s.product_id
+        ORDER BY s.name COLLATE NOCASE ASC
+        """,
+    )
+    movements_by_supply: dict[int, list[dict]] = {}
+    for movement in db.fetch_all(
+        conn, "SELECT * FROM supply_movements ORDER BY date DESC, id DESC"
+    ):
+        movements_by_supply.setdefault(movement["supply_id"], []).append(movement)
+
+    query = domain.normalize_search_text(q)
+    category = domain.clean_line(categoria, 20)
+    result: list[dict] = []
+    for supply in supplies:
+        if category and category != "Todas" and supply["category"] != category:
+            continue
+        if query:
+            haystack = domain.normalize_search_text(
+                " ".join(
+                    [
+                        supply.get("name") or "",
+                        supply.get("category") or "",
+                        supply.get("product_name") or "",
+                        supply.get("notes") or "",
+                    ]
+                )
+            )
+            if query not in haystack:
+                continue
+        movements = movements_by_supply.get(supply["id"], [])
+        snapshot = domain.calculate_supply_stock(movements)
+        snapshot["status"] = domain.supply_status(
+            snapshot["stock"], supply.get("min_stock")
+        )
+        snapshot["movements_count"] = len(movements)
+        supply["snapshot"] = snapshot
+        result.append(supply)
+    return result
+
+
+def _low_stock_supplies(conn) -> list[dict]:
+    low = []
+    for supply in _supplies_overview(conn):
+        if supply["snapshot"]["status"] in ("low", "out"):
+            low.append(supply)
+    low.sort(
+        key=lambda item: (
+            0 if item["snapshot"]["status"] == "out" else 1,
+            item["name"].lower(),
+        )
+    )
+    return low
+
+
+def _product_history_consumption(
+    conn, product_id: int | None, unit: str
+) -> dict:
+    """Consumo histórico de un producto en vacunaciones, en la unidad base."""
+    empty = {"total": 0.0, "count": 0, "earliest_date": "", "rows": []}
+    if not product_id:
+        return empty
+    product = db.fetch_one(conn, "SELECT * FROM products WHERE id = ?", (product_id,))
+    if product is None:
+        return empty
+    key = domain.normalize_product_key(product.get("name"))
+    products = _catalog_products(conn)
+    rows = db.fetch_all(
+        conn,
+        """
+        SELECT v.id, v.animal_id, v.date, v.product, v.dose
+        FROM vaccinations v
+        WHERE TRIM(v.product) <> ''
+        ORDER BY v.date ASC, v.id ASC
+        """,
+    )
+    total = 0.0
+    count = 0
+    earliest = ""
+    detail = []
+    for row in rows:
+        if domain.normalize_product_key(
+            domain.resolve_product_name(row["product"], products)
+        ) != key:
+            continue
+        quantity = domain.dose_in_supply_unit(row.get("dose"), unit)
+        if quantity is None:
+            continue
+        total += quantity
+        count += 1
+        earliest = earliest or row["date"]
+        detail.append(
+            {
+                "date": row["date"],
+                "dose": row.get("dose") or "",
+                "quantity": quantity,
+            }
+        )
+    return {
+        "total": round(total, 4),
+        "count": count,
+        "earliest_date": earliest,
+        "rows": detail,
+    }
+
+
+def _sync_vaccination_movements(conn) -> None:
+    """Mantiene una salida de insumo por cada vacunación con dosis convertible.
+
+    Si el producto de la vacunación tiene un insumo vinculado (Medicina, ml o L)
+    y la dosis es numérica en ml, crea o actualiza su salida automática. Si no
+    aplica, elimina la salida automática previa. Las salidas manuales no se tocan.
+    """
+    timestamp = domain.now_iso()
+    products = _catalog_products(conn)
+    supplies = db.fetch_all(
+        conn,
+        "SELECT s.*, p.name AS product_name FROM supplies s JOIN products p ON p.id = s.product_id",
+    )
+    supply_by_product_key: dict[str, dict] = {}
+    for supply in supplies:
+        key = domain.normalize_product_key(supply.get("product_name"))
+        if key:
+            supply_by_product_key[key] = supply
+
+    existing = {
+        row["source_id"]: row
+        for row in db.fetch_all(
+            conn,
+            "SELECT * FROM supply_movements WHERE source_type = 'vacunacion'",
+        )
+    }
+    vaccinations = db.fetch_all(
+        conn,
+        """
+        SELECT v.id, v.animal_id, v.date, v.product, v.dose,
+               a.ear_tag, a.name AS animal_name
+        FROM vaccinations v
+        LEFT JOIN animals a ON a.id = v.animal_id
+        ORDER BY v.date ASC, v.id ASC
+        """,
+    )
+    seen_ids: set[int] = set()
+    for vaccination in vaccinations:
+        vaccination_id = vaccination["id"]
+        seen_ids.add(vaccination_id)
+        key = domain.normalize_product_key(
+            domain.resolve_product_name(vaccination.get("product"), products)
+        )
+        supply = supply_by_product_key.get(key)
+        quantity = None
+        if supply and supply.get("unit") in ("ml", "L"):
+            quantity = domain.dose_in_supply_unit(
+                vaccination.get("dose"), supply["unit"]
+            )
+        if not supply or quantity is None:
+            if vaccination_id in existing:
+                db.execute_write(
+                    conn,
+                    "DELETE FROM supply_movements WHERE id = ?",
+                    (existing[vaccination_id]["id"],),
+                )
+            continue
+        notes = "Vacunación"
+        ear_tag = vaccination.get("ear_tag") or ""
+        if ear_tag:
+            notes += f" · {ear_tag}"
+        animal_name = (vaccination.get("animal_name") or "").strip()
+        if animal_name:
+            notes += f" {animal_name}"
+        notes = notes[:500]
+        if vaccination_id in existing:
+            db.execute_write(
+                conn,
+                """
+                UPDATE supply_movements
+                SET supply_id = ?, date = ?, quantity = ?, notes = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    supply["id"],
+                    vaccination["date"],
+                    -quantity,
+                    notes,
+                    timestamp,
+                    existing[vaccination_id]["id"],
+                ),
+            )
+        else:
+            db.execute_write(
+                conn,
+                """
+                INSERT INTO supply_movements
+                    (supply_id, date, kind, quantity, source_type, source_id,
+                     notes, created_at, updated_at)
+                VALUES (?, ?, 'salida', ?, 'vacunacion', ?, ?, ?, ?)
+                """,
+                (
+                    supply["id"],
+                    vaccination["date"],
+                    -quantity,
+                    vaccination_id,
+                    notes,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+    for source_id, movement in existing.items():
+        if source_id not in seen_ids:
+            db.execute_write(
+                conn, "DELETE FROM supply_movements WHERE id = ?", (movement["id"],)
+            )
+
+
+def _supply_form_defaults() -> dict:
+    return {
+        "name": "",
+        "category": "Medicina",
+        "unit": "ml",
+        "min_stock": "",
+        "product_id": "",
+        "notes": "",
+        "initial_quantity": "",
+        "initial_unit_cost": "",
+        "initial_date": _today_iso(),
+    }
+
+
+def _supply_form_from_row(row: dict) -> dict:
+    return {
+        "name": row.get("name") or "",
+        "category": row.get("category") or "Medicina",
+        "unit": row.get("unit") or "ml",
+        "min_stock": domain.format_number_input(row.get("min_stock")) if row.get("min_stock") else "",
+        "product_id": str(row.get("product_id") or ""),
+        "notes": row.get("notes") or "",
+        "initial_quantity": "",
+        "initial_unit_cost": "",
+        "initial_date": _today_iso(),
+    }
+
+
+def _supply_conflicts(
+    conn, name: str, current_id: int | None = None
+) -> dict:
+    key = domain.normalize_product_key(name)
+    if not key:
+        return {}
+    for row in db.fetch_all(conn, "SELECT id, name FROM supplies"):
+        if current_id is not None and row["id"] == current_id:
+            continue
+        if domain.normalize_product_key(row["name"]) == key:
+            return {"name": f"Ya existe un insumo llamado «{row['name']}»."}
+    return {}
+
+
+def _supply_unlinked_products(conn) -> list[dict]:
+    products = _products_with_description(conn)
+    linked = {
+        row["product_id"]
+        for row in db.fetch_all(
+            conn, "SELECT product_id FROM supplies WHERE product_id IS NOT NULL"
+        )
+    }
+    return [p for p in products if p["id"] not in linked]
+
+
+def _supply_catalog_payload(conn) -> list[dict]:
+    supplies = db.fetch_all(
+        conn, "SELECT * FROM supplies ORDER BY name COLLATE NOCASE ASC"
+    )
+    presentations = db.fetch_all(
+        conn,
+        "SELECT * FROM supply_presentations ORDER BY name COLLATE NOCASE ASC",
+    )
+    by_supply: dict[int, list[dict]] = {}
+    for presentation in presentations:
+        by_supply.setdefault(presentation["supply_id"], []).append(
+            {
+                "id": presentation["id"],
+                "name": presentation["name"],
+                "factor": presentation["factor"],
+            }
+        )
+    return [
+        {
+            "id": supply["id"],
+            "name": supply["name"],
+            "unit": supply["unit"],
+            "category": supply["category"],
+            "presentations": by_supply.get(supply["id"], []),
+        }
+        for supply in supplies
+    ]
+
+
+def _purchase_or_404(conn, purchase_id: int) -> dict:
+    purchase = db.fetch_one(
+        conn, "SELECT * FROM purchases WHERE id = ?", (purchase_id,)
+    )
+    if purchase is None:
+        abort(404)
+    return purchase
+
+
+def _purchase_items(conn, purchase_id: int) -> list[dict]:
+    return db.fetch_all(
+        conn,
+        """
+        SELECT i.*, s.name AS supply_name, s.unit AS supply_unit, s.category AS supply_category
+        FROM purchase_items i
+        JOIN supplies s ON s.id = i.supply_id
+        WHERE i.purchase_id = ?
+        ORDER BY i.id ASC
+        """,
+        (purchase_id,),
+    )
+
+
+def _default_purchase_form() -> dict:
+    return {
+        "date": _today_iso(),
+        "supplier": "",
+        "invoice_number": "",
+        "total": "",
+        "notes": "",
+        "photo_url": "",
+    }
+
+
+def _default_purchase_line() -> dict:
+    return {
+        "supply_id": "",
+        "presentation_id": "",
+        "quantity_raw": "",
+        "unit_cost_raw": "",
+        "new_name": "",
+        "new_category": "Medicina",
+        "new_unit": "ml",
+        "is_new": False,
+    }
+
+
+def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
+    """Lee y valida las líneas de una compra (insumos existentes o nuevos)."""
+    headers = form.getlist("line_supply_id")
+    presentations = form.getlist("line_presentation_id")
+    quantities = form.getlist("line_quantity")
+    costs = form.getlist("line_unit_cost")
+    new_names = form.getlist("line_new_name")
+    new_categories = form.getlist("line_new_category")
+    new_units = form.getlist("line_new_unit")
+    count = max(
+        len(headers),
+        len(presentations),
+        len(quantities),
+        len(costs),
+        len(new_names),
+        len(new_categories),
+        len(new_units),
+    )
+    supplies = db.fetch_all(conn, "SELECT * FROM supplies")
+    supply_by_id = {row["id"]: row for row in supplies}
+    presentation_by_id = {
+        row["id"]: row
+        for row in db.fetch_all(conn, "SELECT * FROM supply_presentations")
+    }
+    existing_keys = {
+        domain.normalize_product_key(row["name"]): row["name"] for row in supplies
+    }
+    lines: list[dict] = []
+    errors: dict[str, str] = {}
+    for index in range(count):
+        def value(values):
+            return values[index] if index < len(values) else ""
+
+        supply_raw = (value(headers) or "").strip()
+        presentation_raw = (value(presentations) or "").strip()
+        quantity_raw = (value(quantities) or "").strip()
+        cost_raw = (value(costs) or "").strip()
+        new_name = domain.clean_line(value(new_names), 120)
+        new_category = domain.clean_line(value(new_categories), 20) or "Medicina"
+        new_unit = domain.clean_line(value(new_units), 10) or "ml"
+        is_new = supply_raw == "__new__" or (not supply_raw and bool(new_name))
+        completely_empty = not any(
+            [supply_raw, presentation_raw, quantity_raw, cost_raw, new_name]
+        )
+        if completely_empty:
+            continue
+        line = {
+            "supply_id": "",
+            "presentation_id": "",
+            "quantity_raw": quantity_raw,
+            "unit_cost_raw": cost_raw,
+            "new_name": new_name,
+            "new_category": new_category,
+            "new_unit": new_unit,
+            "is_new": is_new,
+            "supply_name": "",
+            "supply_unit": "",
+            "presentation_name": "",
+            "unit_factor": 1.0,
+        }
+        line_errors: dict[str, str] = {}
+        supply_data = None
+        if is_new:
+            if not new_name:
+                line_errors["supply_id"] = "Escribe el nombre del insumo nuevo."
+            if new_category not in domain.SUPPLY_CATEGORIES:
+                new_category = "Medicina"
+            if new_unit not in domain.SUPPLY_UNITS:
+                new_unit = "ml"
+            key = domain.normalize_product_key(new_name)
+            if new_name and key in existing_keys:
+                line_errors["new_name"] = (
+                    f"Ya existe un insumo llamado «{existing_keys[key]}»."
+                )
+            elif new_name and key in {
+                domain.normalize_product_key(line["supply_name"]): True
+                for line in lines
+                if line.get("supply_name")
+            }:
+                line_errors["new_name"] = "Ese insumo nuevo está repetido en las líneas."
+            if new_name:
+                existing_keys.setdefault(key, new_name)
+                line["supply_name"] = new_name
+                line["supply_unit"] = new_unit
+                supply_data = {
+                    "name": new_name,
+                    "category": new_category,
+                    "unit": new_unit,
+                }
+        else:
+            if not supply_raw.isdigit() or int(supply_raw) not in supply_by_id:
+                line_errors["supply_id"] = "Selecciona un insumo válido."
+            else:
+                supply = supply_by_id[int(supply_raw)]
+                line["supply_id"] = supply["id"]
+                line["supply_name"] = supply["name"]
+                line["supply_unit"] = supply["unit"]
+                if presentation_raw:
+                    if not presentation_raw.isdigit():
+                        line_errors["presentation_id"] = "Presentación no válida."
+                    else:
+                        presentation = presentation_by_id.get(int(presentation_raw))
+                        if presentation is None or presentation["supply_id"] != supply["id"]:
+                            line_errors["presentation_id"] = "La presentación no pertenece al insumo."
+                        else:
+                            line["presentation_id"] = presentation["id"]
+                            line["presentation_name"] = presentation["name"]
+                            line["unit_factor"] = float(presentation["factor"])
+                else:
+                    line["presentation_id"] = ""
+        quantity = domain.parse_supply_number(quantity_raw)
+        if quantity is None:
+            line_errors["quantity"] = "Cantidad mayor que 0."
+        unit_cost = domain.parse_supply_number(cost_raw, allow_zero=True)
+        if unit_cost is None:
+            line_errors["unit_cost"] = "Costo unitario mayor o igual que 0."
+        line["quantity"] = quantity
+        line["unit_cost"] = unit_cost
+        line["supply_data"] = supply_data
+        if quantity is not None and unit_cost is not None:
+            line["line_cost"] = round(quantity * unit_cost, 4)
+            line["base_quantity"] = round(quantity * line["unit_factor"], 6)
+            line["unit_cost_base"] = (
+                round(line["line_cost"] / line["base_quantity"], 8)
+                if line["base_quantity"]
+                else 0.0
+            )
+        else:
+            line["line_cost"] = 0.0
+            line["base_quantity"] = 0.0
+            line["unit_cost_base"] = 0.0
+        for field, message in line_errors.items():
+            errors[f"line_{len(lines)}_{field}"] = message
+        lines.append(line)
+    if not lines:
+        errors["lines"] = "Agrega al menos una línea de producto a la compra."
+    return lines, errors, {}
+
+
+def _parse_purchase_header(form) -> tuple[dict, dict]:
+    data = {
+        "date": domain.clean_line(form.get("date"), 20),
+        "supplier": domain.clean_line(form.get("supplier"), 120),
+        "invoice_number": domain.clean_line(form.get("invoice_number"), 60),
+        "total": None,
+        "total_raw": domain.clean_line(form.get("total"), 30),
+        "notes": domain.clean_block(form.get("notes"), 500),
+    }
+    errors: dict[str, str] = {}
+    if not data["date"]:
+        errors["date"] = "La fecha es obligatoria."
+    else:
+        parsed = domain.parse_input_date(data["date"])
+        if parsed is None:
+            errors["date"] = "Usa una fecha válida (dd/mm/aaaa)."
+        elif parsed > date.today():
+            errors["date"] = "La fecha de la compra no puede ser futura."
+        else:
+            data["date"] = parsed.isoformat()
+    if data["total_raw"]:
+        total = domain.parse_supply_number(data["total_raw"], allow_zero=True)
+        if total is None:
+            errors["total"] = "El total de la factura debe ser un número mayor o igual que 0."
+        else:
+            data["total"] = total
+    return data, errors
+
+
+def _purchase_form_context(conn, *, form=None, lines=None, errors=None, purchase=None, mode="new"):
+    return {
+        "purchase": purchase,
+        "mode": mode,
+        "form": form or _default_purchase_form(),
+        "lines": lines if lines else [_default_purchase_line()],
+        "errors": errors or {},
+        "supply_catalog": _supply_catalog_payload(conn),
+        "supply_catalog_json": _supply_catalog_payload(conn),
+    }
+
+
+def _supply_stock_now(conn, supply_id: int) -> float:
+    rows = db.fetch_all(
+        conn,
+        "SELECT quantity FROM supply_movements WHERE supply_id = ?",
+        (supply_id,),
+    )
+    return domain.calculate_supply_stock(rows)["stock"]
+
+
+def _purchase_change_negatives(
+    conn, purchase_id: int | None, lines: list[dict] | None
+) -> list[tuple[str, float]]:
+    """Insumos cuyo stock quedaría negativo al editar o eliminar una compra.
+
+    lines=None significa eliminar la compra. Para editar se descuentan los
+    movimientos antiguos y se suman las cantidades base de las líneas nuevas.
+    """
+    affected: dict[int, float] = {}
+    if purchase_id is not None:
+        for row in db.fetch_all(
+            conn,
+            """
+            SELECT supply_id, SUM(quantity) AS qty
+            FROM supply_movements
+            WHERE purchase_id = ?
+            GROUP BY supply_id
+            """,
+            (purchase_id,),
+        ):
+            affected[row["supply_id"]] = affected.get(row["supply_id"], 0.0) - float(
+                row.get("qty") or 0
+            )
+    if lines is not None:
+        for line in lines:
+            supply_id = line.get("supply_id")
+            if not supply_id or line.get("supply_data"):
+                continue
+            affected[supply_id] = affected.get(supply_id, 0.0) + float(
+                line.get("base_quantity") or 0
+            )
+    negatives = []
+    for supply_id, delta in affected.items():
+        if abs(delta) < 1e-9:
+            continue
+        current = _supply_stock_now(conn, supply_id)
+        projected = round(current + delta, 4)
+        if projected < -1e-6:
+            supply = db.fetch_one(conn, "SELECT name FROM supplies WHERE id = ?", (supply_id,))
+            name = supply["name"] if supply else f"Insumo {supply_id}"
+            negatives.append((name, projected))
+    return negatives
+
+
+def _save_purchase_lines(
+    conn, purchase_id: int, purchase_date: str, lines: list[dict],
+    supplier: str, timestamp: str
+) -> None:
+    note = "Compra"
+    if supplier:
+        note += f" · {supplier}"
+    for line in lines:
+        supply_id = line["supply_id"]
+        if line.get("supply_data"):
+            supply_data = line["supply_data"]
+            supply_id = db.execute_write(
+                conn,
+                """
+                INSERT INTO supplies
+                    (name, category, unit, min_stock, product_id, notes,
+                     created_at, updated_at)
+                VALUES (?, ?, ?, 0, NULL, '', ?, ?)
+                """,
+                (
+                    supply_data["name"],
+                    supply_data["category"],
+                    supply_data["unit"],
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        presentation_id = line.get("presentation_id") or None
+        item_id = db.execute_write(
+            conn,
+            """
+            INSERT INTO purchase_items
+                (purchase_id, supply_id, presentation_id, presentation_name,
+                 quantity, unit_factor, base_quantity, unit_cost, line_cost,
+                 created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                purchase_id,
+                supply_id,
+                presentation_id,
+                line.get("presentation_name") or "",
+                line["quantity"],
+                line["unit_factor"],
+                line["base_quantity"],
+                line["unit_cost"],
+                line["line_cost"],
+                timestamp,
+                timestamp,
+            ),
+        )
+        db.execute_write(
+            conn,
+            """
+            INSERT INTO supply_movements
+                (supply_id, date, kind, quantity, unit_cost, total_cost,
+                 purchase_id, purchase_item_id, source_type, source_id, notes,
+                 created_at, updated_at)
+            VALUES (?, ?, 'entrada', ?, ?, ?, ?, ?, 'compra', ?, ?, ?, ?)
+            """,
+            (
+                supply_id,
+                purchase_date,
+                line["base_quantity"],
+                line["unit_cost_base"],
+                line["line_cost"],
+                purchase_id,
+                item_id,
+                purchase_id,
+                note[:500],
+                timestamp,
+                timestamp,
+            ),
+        )
 
 
 def _sanitation_desired_vaccines(sanitation: dict) -> list[dict]:
@@ -784,6 +1486,8 @@ def _store_new_weight(
                         sanitation,
                         timestamp,
                     )
+                if new_id:
+                    _sync_vaccination_movements(conn)
     return data, sanitation, errors, new_id
 
 
@@ -1087,6 +1791,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             alert_counts=counts,
             activity=activity,
             herd_summary=herd_summary,
+            low_stock_supplies=_low_stock_supplies(conn),
         )
 
     # ------------------------------------------------------------------
@@ -1588,6 +2293,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             timestamp,
             existing_row=existing_sanitation,
         )
+        _sync_vaccination_movements(conn)
         if old_photo and old_photo != new_photo:
             storage.delete_photo(old_photo)
         return redirect(
@@ -1619,6 +2325,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             conn, "DELETE FROM weight_sanitation WHERE weight_id = ?", (weight_id,)
         )
         db.execute_write(conn, "DELETE FROM weights WHERE id = ?", (weight_id,))
+        _sync_vaccination_movements(conn)
         if weight.get("photo_url"):
             storage.delete_photo(weight["photo_url"])
         return redirect(
@@ -1659,6 +2366,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     timestamp,
                 ),
             )
+            _sync_vaccination_movements(conn)
         if errors:
             context = _animal_detail_context(
                 conn, animal, vaccination_form=data, vaccination_errors=errors
@@ -1754,6 +2462,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 vaccination_id,
             ),
         )
+        _sync_vaccination_movements(conn)
         if vaccination.get("weight_id"):
             _refresh_sanitation_vaccine_summary(
                 conn, vaccination["weight_id"], timestamp
@@ -1813,6 +2522,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         db.execute_write(
             conn, "DELETE FROM vaccinations WHERE id = ?", (vaccination_id,)
         )
+        _sync_vaccination_movements(conn)
         timestamp = domain.now_iso()
         for row in linked_rows:
             weight_ref = row.get("weight_id")
@@ -1890,11 +2600,10 @@ def create_app(test_config: dict | None = None) -> Flask:
             INSERT INTO products
                 (name, aliases, formula_type, dose_ml, per_kg, options, rounding,
                  is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 data["name"],
-                data["aliases"],
                 data["formula_type"],
                 data["dose_ml"],
                 data["per_kg"],
@@ -1929,13 +2638,12 @@ def create_app(test_config: dict | None = None) -> Flask:
             conn,
             """
             UPDATE products
-            SET name = ?, aliases = ?, formula_type = ?, dose_ml = ?, per_kg = ?,
+            SET name = ?, aliases = '', formula_type = ?, dose_ml = ?, per_kg = ?,
                 options = ?, rounding = ?, is_active = ?, updated_at = ?
             WHERE id = ?
             """,
             (
                 data["name"],
-                data["aliases"],
                 data["formula_type"],
                 data["dose_ml"],
                 data["per_kg"],
@@ -1947,16 +2655,25 @@ def create_app(test_config: dict | None = None) -> Flask:
             ),
         )
         if product.get("name") != data["name"]:
+            old_key = domain.normalize_product_key(product.get("name"))
             for table, column in (
                 ("vaccinations", "product"),
                 ("weight_sanitation", "vaccine_product"),
             ):
-                db.execute_write(
+                for row in db.fetch_all(
                     conn,
-                    f"UPDATE {table} SET {column} = ?, updated_at = ? WHERE {column} = ?",
-                    (data["name"], timestamp, product.get("name")),
-                )
+                    f"SELECT DISTINCT {column} AS value FROM {table} WHERE TRIM({column}) <> ''",
+                ):
+                    raw = row.get("value")
+                    if domain.normalize_product_key(raw) != old_key:
+                        continue
+                    db.execute_write(
+                        conn,
+                        f"UPDATE {table} SET {column} = ?, updated_at = ? WHERE {column} = ?",
+                        (data["name"], timestamp, raw),
+                    )
         _canonicalize_stored_products(conn, timestamp)
+        _sync_vaccination_movements(conn)
         return redirect(url_for("products", ok="producto_actualizado"))
 
     @app.post("/productos/<int:product_id>/estado")
@@ -1971,6 +2688,950 @@ def create_app(test_config: dict | None = None) -> Flask:
             (0 if product.get("is_active") else 1, domain.now_iso(), product_id),
         )
         return redirect(url_for("products", ok="producto_estado"))
+
+    # ------------------------------------------------------------------
+    # Insumos
+    # ------------------------------------------------------------------
+
+    def _product_choices(conn, current_supply_id: int | None = None) -> list[dict]:
+        products = _catalog_products(conn)
+        linked = db.fetch_all(
+            conn,
+            "SELECT id, product_id FROM supplies WHERE product_id IS NOT NULL",
+        )
+        busy = {
+            row["product_id"]
+            for row in linked
+            if current_supply_id is None or row["id"] != current_supply_id
+        }
+        return [product for product in products if product["id"] not in busy]
+
+    def _insumo_detail_context(conn, supply: dict, **overrides) -> dict:
+        movements = _supply_movements(conn, supply["id"])
+        snapshot = domain.calculate_supply_stock(movements)
+        snapshot["status"] = domain.supply_status(
+            snapshot["stock"], supply.get("min_stock")
+        )
+        snapshot["movements_count"] = len(movements)
+        today = date.today()
+        default_start = today.replace(day=1).isoformat()
+        default_end = today.isoformat()
+        start_raw = domain.clean_line(request.args.get("desde"), 20)
+        end_raw = domain.clean_line(request.args.get("hasta"), 20)
+        start_date = domain.parse_input_date(start_raw)
+        end_date = domain.parse_input_date(end_raw)
+        start_iso = start_date.isoformat() if start_date else default_start
+        end_iso = end_date.isoformat() if end_date else default_end
+        period_quantity = domain.calculate_supply_consumption(
+            movements, start_iso, end_iso
+        )
+        period_cost = (
+            period_quantity * snapshot["avg_cost"]
+            if snapshot.get("avg_cost") is not None
+            else None
+        )
+        context = {
+            "active": "insumos",
+            "supply": supply,
+            "snapshot": snapshot,
+            "movements": movements,
+            "presentations": db.fetch_all(
+                conn,
+                "SELECT * FROM supply_presentations WHERE supply_id = ? ORDER BY name COLLATE NOCASE ASC",
+                (supply["id"],),
+            ),
+            "period_start": start_iso,
+            "period_end": end_iso,
+            "period_quantity": period_quantity,
+            "period_cost": period_cost,
+            "movement_form": {
+                "date": today.isoformat(),
+                "quantity": "",
+                "notes": "",
+                "allow_negative": False,
+            },
+            "movement_errors": {},
+            "adjust_form": {"date": today.isoformat(), "counted_stock": "", "notes": ""},
+            "adjust_errors": {},
+            "presentation_form": {"name": "", "factor": ""},
+            "presentation_errors": {},
+        }
+        context.update(overrides)
+        return context
+
+    def _supply_form_page(conn, **overrides):
+        context = {
+            "active": "insumos",
+            "mode": "new",
+            "supply": None,
+            "form": _supply_form_defaults(),
+            "errors": {},
+            "products": _product_choices(conn),
+            "history": None,
+            "categories": domain.SUPPLY_CATEGORIES,
+            "units": domain.SUPPLY_UNITS,
+        }
+        context.update(overrides)
+        return render_template("insumo_form.html", **context)
+
+    @app.get("/insumos")
+    def insumos():
+        conn = _request_db()
+        q = domain.clean_line(request.args.get("q", ""), 100)
+        categoria = domain.clean_line(request.args.get("categoria", ""), 20)
+        if categoria and categoria not in domain.SUPPLY_CATEGORIES:
+            categoria = ""
+        supplies = _supplies_overview(conn, q, categoria)
+        recent_purchases = db.fetch_all(
+            conn,
+            """
+            SELECT p.*, (SELECT COUNT(*) FROM purchase_items i WHERE i.purchase_id = p.id) AS item_count
+            FROM purchases p
+            ORDER BY p.date DESC, p.id DESC
+            LIMIT 5
+            """,
+        )
+        return render_template(
+            "insumos.html",
+            active="insumos",
+            supplies=supplies,
+            unlinked_products=_supply_unlinked_products(conn),
+            categories=domain.SUPPLY_CATEGORIES,
+            q=q,
+            categoria=categoria,
+            recent_purchases=recent_purchases,
+        )
+
+    @app.route("/insumos/nuevo", methods=["GET", "POST"])
+    def insumo_new():
+        conn = _request_db()
+        products = _product_choices(conn)
+        if request.method == "GET":
+            form = _supply_form_defaults()
+            product_id_raw = request.args.get("producto", type=int)
+            if product_id_raw:
+                product = db.fetch_one(
+                    conn, "SELECT * FROM products WHERE id = ?", (product_id_raw,)
+                )
+                if product is not None:
+                    form.update(
+                        {
+                            "name": product["name"],
+                            "category": "Medicina",
+                            "unit": "ml",
+                            "product_id": str(product["id"]),
+                        }
+                    )
+                    history = _product_history_consumption(conn, product["id"], "ml")
+                    if history["earliest_date"]:
+                        earliest = domain.parse_date(history["earliest_date"])
+                        if earliest:
+                            form["initial_date"] = (
+                                earliest - timedelta(days=1)
+                            ).isoformat()
+                    return _supply_form_page(
+                        conn, form=form, products=products, history=history
+                    )
+            return _supply_form_page(conn, form=form, products=products)
+
+        data, errors = domain.validate_supply_form(request.form)
+        errors.update(_supply_conflicts(conn, data["name"]))
+        product = None
+        if data["product_id"] is not None:
+            product = db.fetch_one(
+                conn, "SELECT * FROM products WHERE id = ?", (data["product_id"],)
+            )
+            if product is None:
+                errors["product_id"] = "Elige un producto válido del catálogo."
+                data["product_id"] = None
+            else:
+                linked = db.fetch_one(
+                    conn,
+                    "SELECT id FROM supplies WHERE product_id = ?",
+                    (data["product_id"],),
+                )
+                if linked:
+                    errors["product_id"] = "Ese producto ya está vinculado a otro insumo."
+        history = _product_history_consumption(conn, data["product_id"], data["unit"])
+        if history["total"] > 0:
+            initial = data.get("initial_quantity")
+            if initial is None:
+                errors["initial_quantity"] = (
+                    "Indica el stock inicial: hay "
+                    f"{domain.format_quantity(history['total'])} {data['unit']} "
+                    f"consumidos en {history['count']} vacunación(es) registradas."
+                )
+            elif initial < history["total"]:
+                errors["initial_quantity"] = (
+                    "El consumo histórico de vacunaciones es "
+                    f"{domain.format_quantity(history['total'])} {data['unit']}; "
+                    "el stock inicial debe ser al menos esa cantidad."
+                )
+            earliest = domain.parse_date(history["earliest_date"])
+            if (
+                earliest
+                and data.get("initial_quantity")
+                and data.get("initial_date")
+                and "initial_date" not in errors
+                and data["initial_date"] > earliest.isoformat()
+            ):
+                errors["initial_date"] = (
+                    "Debe ser anterior o igual a la primera vacunación histórica ("
+                    f"{domain.format_date(earliest.isoformat())})."
+                )
+        if errors:
+            return (
+                _supply_form_page(
+                    conn,
+                    form={**data, "product_id": str(data.get("product_id") or "")},
+                    errors=errors,
+                    products=products,
+                    history=history,
+                ),
+                422,
+            )
+        timestamp = domain.now_iso()
+        supply_id = db.execute_write(
+            conn,
+            """
+            INSERT INTO supplies
+                (name, category, unit, min_stock, product_id, notes, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                data["name"],
+                data["category"],
+                data["unit"],
+                data["min_stock"],
+                data["product_id"],
+                data["notes"],
+                timestamp,
+                timestamp,
+            ),
+        )
+        if data.get("initial_quantity") and data["initial_quantity"] > 0:
+            unit_cost = data.get("initial_unit_cost")
+            total_cost = (
+                round(data["initial_quantity"] * unit_cost, 4)
+                if unit_cost is not None
+                else None
+            )
+            db.execute_write(
+                conn,
+                """
+                INSERT INTO supply_movements
+                    (supply_id, date, kind, quantity, unit_cost, total_cost,
+                     source_type, notes, created_at, updated_at)
+                VALUES (?, ?, 'apertura', ?, ?, ?, 'apertura', 'Stock inicial', ?, ?)
+                """,
+                (
+                    supply_id,
+                    data["initial_date"],
+                    data["initial_quantity"],
+                    unit_cost,
+                    total_cost,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        _sync_vaccination_movements(conn)
+        return redirect(url_for("insumo_detail", supply_id=supply_id, ok="insumo_creado"))
+
+    @app.route("/insumos/<int:supply_id>/editar", methods=["GET", "POST"])
+    def insumo_edit(supply_id: int):
+        conn = _request_db()
+        supply = _supply_or_404(conn, supply_id)
+        products = _product_choices(conn, current_supply_id=supply_id)
+        snapshot = _supply_snapshot(conn, supply)
+        if request.method == "GET":
+            return _supply_form_page(
+                conn,
+                mode="edit",
+                supply=supply,
+                form=_supply_form_from_row(supply),
+                products=products,
+                snapshot=snapshot,
+            )
+        data, errors = domain.validate_supply_form(request.form)
+        errors.update(_supply_conflicts(conn, data["name"], current_id=supply_id))
+        if data["product_id"] is not None:
+            product = db.fetch_one(
+                conn, "SELECT * FROM products WHERE id = ?", (data["product_id"],)
+            )
+            if product is None:
+                errors["product_id"] = "Elige un producto válido del catálogo."
+            else:
+                linked = db.fetch_one(
+                    conn,
+                    "SELECT id FROM supplies WHERE product_id = ? AND id <> ?",
+                    (data["product_id"], supply_id),
+                )
+                if linked:
+                    errors["product_id"] = "Ese producto ya está vinculado a otro insumo."
+        movements_count = snapshot["movements_count"]
+        if data["unit"] != supply["unit"] and movements_count:
+            errors["unit"] = (
+                "No puedes cambiar la unidad base de un insumo con movimientos registrados."
+            )
+        if data["product_id"] != supply.get("product_id") and "product_id" not in errors:
+            new_history = _product_history_consumption(
+                conn, data["product_id"], data["unit"]
+            )
+            old_history = _product_history_consumption(
+                conn, supply.get("product_id"), supply["unit"]
+            )
+            projected = round(
+                _supply_stock_now(conn, supply_id)
+                + old_history["total"]
+                - new_history["total"],
+                4,
+            )
+            if new_history["total"] > 0 and projected < -1e-6:
+                errors["product_id"] = (
+                    "Las vacunaciones históricas de ese producto consumen "
+                    f"{domain.format_quantity(new_history['total'])} {data['unit']} "
+                    "y dejarían el stock negativo. Registra primero una compra o "
+                    "ajusta el stock, o vincula el producto al crear un insumo nuevo "
+                    "con stock inicial."
+                )
+        if errors:
+            return (
+                _supply_form_page(
+                    conn,
+                    mode="edit",
+                    supply=supply,
+                    form={**data, "product_id": str(data.get("product_id") or "")},
+                    errors=errors,
+                    products=products,
+                    snapshot=snapshot,
+                ),
+                422,
+            )
+        timestamp = domain.now_iso()
+        db.execute_write(
+            conn,
+            """
+            UPDATE supplies
+            SET name = ?, category = ?, unit = ?, min_stock = ?, product_id = ?,
+                notes = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                data["name"],
+                data["category"],
+                data["unit"],
+                data["min_stock"],
+                data["product_id"],
+                data["notes"],
+                timestamp,
+                supply_id,
+            ),
+        )
+        if data["product_id"] != supply.get("product_id"):
+            _sync_vaccination_movements(conn)
+        return redirect(url_for("insumo_detail", supply_id=supply_id, ok="insumo_actualizado"))
+
+    @app.post("/insumos/<int:supply_id>/eliminar")
+    def insumo_delete(supply_id: int):
+        conn = _request_db()
+        _supply_or_404(conn, supply_id)
+        movements = db.fetch_one(
+            conn,
+            "SELECT COUNT(*) AS n FROM supply_movements WHERE supply_id = ?",
+            (supply_id,),
+        )["n"]
+        items = db.fetch_one(
+            conn,
+            "SELECT COUNT(*) AS n FROM purchase_items WHERE supply_id = ?",
+            (supply_id,),
+        )["n"]
+        if movements or items:
+            return redirect(
+                url_for("insumo_detail", supply_id=supply_id, error="insumo_con_movimientos")
+            )
+        db.execute_write(
+            conn, "DELETE FROM supply_presentations WHERE supply_id = ?", (supply_id,)
+        )
+        db.execute_write(conn, "DELETE FROM supplies WHERE id = ?", (supply_id,))
+        return redirect(url_for("insumos", ok="insumo_eliminado"))
+
+    @app.get("/insumos/<int:supply_id>")
+    def insumo_detail(supply_id: int):
+        conn = _request_db()
+        supply = _supply_or_404(conn, supply_id)
+        context = _insumo_detail_context(conn, supply)
+        return render_template("insumo_detail.html", **context)
+
+    @app.post("/insumos/<int:supply_id>/salidas")
+    def insumo_salida_create(supply_id: int):
+        conn = _request_db()
+        supply = _supply_or_404(conn, supply_id)
+        data, errors = domain.validate_manual_movement_form(request.form)
+        allow_negative = bool(request.form.get("allow_negative"))
+        if not errors:
+            current = _supply_stock_now(conn, supply_id)
+            projected = round(current - data["quantity"], 4)
+            if projected < -1e-6 and not allow_negative:
+                errors["quantity"] = (
+                    f"La salida supera el stock actual ({domain.format_quantity(current)} "
+                    f"{supply['unit']}) y dejaría {domain.format_quantity(projected)} "
+                    f"{supply['unit']}. Marca la casilla para confirmar stock negativo."
+                )
+        if errors:
+            context = _insumo_detail_context(
+                conn,
+                supply,
+                movement_form={
+                    "date": domain.clean_line(request.form.get("date"), 20),
+                    "quantity": domain.clean_line(request.form.get("quantity"), 30),
+                    "notes": domain.clean_line(request.form.get("notes"), 500),
+                    "allow_negative": allow_negative,
+                },
+                movement_errors=errors,
+            )
+            return render_template("insumo_detail.html", **context), 422
+        timestamp = domain.now_iso()
+        db.execute_write(
+            conn,
+            """
+            INSERT INTO supply_movements
+                (supply_id, date, kind, quantity, source_type, notes,
+                 created_at, updated_at)
+            VALUES (?, ?, 'salida', ?, 'manual', ?, ?, ?)
+            """,
+            (
+                supply_id,
+                data["date"],
+                -data["quantity"],
+                data["notes"] or "Salida manual",
+                timestamp,
+                timestamp,
+            ),
+        )
+        return redirect(
+            url_for("insumo_detail", supply_id=supply_id, ok="movimiento_creado")
+            + "#movimientos"
+        )
+
+    @app.post("/insumos/<int:supply_id>/ajustes")
+    def insumo_ajuste_create(supply_id: int):
+        conn = _request_db()
+        supply = _supply_or_404(conn, supply_id)
+        data, errors = domain.validate_manual_movement_form(
+            {**request.form, "quantity": request.form.get("counted_stock", "")},
+            need_quantity=False,
+        )
+        counted = domain.parse_supply_number(
+            request.form.get("counted_stock"), allow_zero=True
+        )
+        if counted is None:
+            errors["counted_stock"] = "Indica el stock contado (mayor o igual que 0)."
+        if errors:
+            context = _insumo_detail_context(
+                conn,
+                supply,
+                adjust_form={
+                    "date": domain.clean_line(request.form.get("date"), 20),
+                    "counted_stock": domain.clean_line(request.form.get("counted_stock"), 30),
+                    "notes": domain.clean_line(request.form.get("notes"), 500),
+                },
+                adjust_errors=errors,
+            )
+            return render_template("insumo_detail.html", **context), 422
+        movements = _supply_movements(conn, supply_id)
+        current = domain.calculate_supply_stock(movements)["stock"]
+        delta = round(counted - current, 4)
+        if abs(delta) < 1e-9:
+            context = _insumo_detail_context(
+                conn,
+                supply,
+                adjust_form={
+                    "date": data["date"],
+                    "counted_stock": domain.clean_line(request.form.get("counted_stock"), 30),
+                    "notes": data["notes"],
+                },
+                adjust_errors={
+                    "counted_stock": f"El stock contado coincide con el actual ({domain.format_quantity(current)} {supply['unit']})."
+                },
+            )
+            return render_template("insumo_detail.html", **context), 422
+        timestamp = domain.now_iso()
+        notes = data["notes"] or (
+            f"Ajuste a stock contado: {domain.format_quantity(counted)} {supply['unit']}"
+        )
+        db.execute_write(
+            conn,
+            """
+            INSERT INTO supply_movements
+                (supply_id, date, kind, quantity, source_type, notes,
+                 created_at, updated_at)
+            VALUES (?, ?, 'ajuste', ?, 'manual', ?, ?, ?)
+            """,
+            (supply_id, data["date"], delta, notes, timestamp, timestamp),
+        )
+        return redirect(
+            url_for("insumo_detail", supply_id=supply_id, ok="movimiento_creado")
+            + "#movimientos"
+        )
+
+    @app.post("/insumos/<int:supply_id>/presentaciones")
+    def insumo_presentation_create(supply_id: int):
+        conn = _request_db()
+        supply = _supply_or_404(conn, supply_id)
+        data, errors = domain.validate_presentation_form(request.form)
+        if not errors:
+            key = domain.normalize_product_key(data["name"])
+            for row in db.fetch_all(
+                conn,
+                "SELECT name FROM supply_presentations WHERE supply_id = ?",
+                (supply_id,),
+            ):
+                if domain.normalize_product_key(row["name"]) == key:
+                    errors["name"] = "Ya existe una presentación con ese nombre."
+                    break
+        if errors:
+            context = _insumo_detail_context(
+                conn,
+                supply,
+                presentation_form={
+                    "name": domain.clean_line(request.form.get("name"), 80),
+                    "factor": domain.clean_line(request.form.get("factor"), 30),
+                },
+                presentation_errors=errors,
+            )
+            return render_template("insumo_detail.html", **context), 422
+        timestamp = domain.now_iso()
+        db.execute_write(
+            conn,
+            """
+            INSERT INTO supply_presentations
+                (supply_id, name, factor, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (supply_id, data["name"], data["factor"], timestamp, timestamp),
+        )
+        return redirect(
+            url_for("insumo_detail", supply_id=supply_id, ok="presentacion_creada")
+            + "#presentaciones"
+        )
+
+    @app.post("/insumos/presentaciones/<int:presentation_id>/eliminar")
+    def insumo_presentation_delete(presentation_id: int):
+        conn = _request_db()
+        presentation = db.fetch_one(
+            conn,
+            "SELECT * FROM supply_presentations WHERE id = ?",
+            (presentation_id,),
+        )
+        if presentation is None:
+            abort(404)
+        db.execute_write(
+            conn,
+            "UPDATE purchase_items SET presentation_id = NULL WHERE presentation_id = ?",
+            (presentation_id,),
+        )
+        db.execute_write(
+            conn,
+            "DELETE FROM supply_presentations WHERE id = ?",
+            (presentation_id,),
+        )
+        return redirect(
+            url_for(
+                "insumo_detail",
+                supply_id=presentation["supply_id"],
+                ok="presentacion_eliminada",
+            )
+            + "#presentaciones"
+        )
+
+    @app.post("/insumos/movimientos/<int:movement_id>/eliminar")
+    def insumo_movement_delete(movement_id: int):
+        conn = _request_db()
+        movement = db.fetch_one(
+            conn, "SELECT * FROM supply_movements WHERE id = ?", (movement_id,)
+        )
+        if movement is None:
+            abort(404)
+        if movement["source_type"] != "manual" or movement["kind"] not in (
+            "salida",
+            "ajuste",
+        ):
+            return redirect(
+                url_for(
+                    "insumo_detail",
+                    supply_id=movement["supply_id"],
+                    error="movimiento_protegido",
+                )
+            )
+        db.execute_write(
+            conn, "DELETE FROM supply_movements WHERE id = ?", (movement_id,)
+        )
+        return redirect(
+            url_for(
+                "insumo_detail",
+                supply_id=movement["supply_id"],
+                ok="movimiento_eliminado",
+            )
+            + "#movimientos"
+        )
+
+    # ------------------------------------------------------------------
+    # Compras de insumos (facturas con varias líneas)
+    # ------------------------------------------------------------------
+
+    @app.get("/insumos/compras")
+    def compras():
+        conn = _request_db()
+        purchases = db.fetch_all(
+            conn,
+            """
+            SELECT p.*,
+                   (SELECT COUNT(*) FROM purchase_items i WHERE i.purchase_id = p.id) AS item_count
+            FROM purchases p
+            ORDER BY p.date DESC, p.id DESC
+            """,
+        )
+        return render_template("compras.html", active="insumos", purchases=purchases)
+
+    @app.route("/insumos/compras/nueva", methods=["GET", "POST"])
+    def purchase_new():
+        conn = _request_db()
+        if request.method == "GET":
+            lines = None
+            supply_id = request.args.get("insumo", type=int)
+            if supply_id:
+                supply = db.fetch_one(
+                    conn, "SELECT * FROM supplies WHERE id = ?", (supply_id,)
+                )
+                if supply is not None:
+                    line = _default_purchase_line()
+                    line["supply_id"] = supply["id"]
+                    line["supply_name"] = supply["name"]
+                    line["supply_unit"] = supply["unit"]
+                    lines = [line]
+            return render_template(
+                "compra_form.html",
+                **_purchase_form_context(conn, purchase=None, mode="new", lines=lines),
+            )
+        header, errors = _parse_purchase_header(request.form)
+        lines, line_errors, _ = _purchase_lines_from_form(conn, request.form)
+        errors.update(line_errors)
+        photo = None
+        try:
+            photo = storage.read_photo(request.files.get("photo"))
+        except storage.PhotoError as exc:
+            errors["photo"] = str(exc)
+        valid_lines = bool(lines) and all(
+            line.get("quantity") is not None
+            and line.get("unit_cost") is not None
+            and not errors.get(f"line_{index}_supply_id")
+            and not errors.get(f"line_{index}_new_name")
+            and not errors.get(f"line_{index}_presentation_id")
+            for index, line in enumerate(lines)
+        )
+        computed_total = round(sum(line.get("line_cost") or 0 for line in lines), 2)
+        if valid_lines and "total" not in errors:
+            if header["total"] is None:
+                header["total"] = computed_total
+            elif abs(header["total"] - computed_total) > 0.009:
+                errors["total"] = (
+                    f"La suma de las líneas ({domain.format_number(computed_total, 2)}) "
+                    "no coincide con el total de la factura "
+                    f"({domain.format_number(header['total'], 2)})."
+                )
+        form_view = {
+            "date": header["date"] or domain.clean_line(request.form.get("date"), 20),
+            "supplier": header["supplier"],
+            "invoice_number": header["invoice_number"],
+            "total": header["total_raw"] if header["total_raw"] else (str(computed_total) if computed_total else ""),
+            "notes": header["notes"],
+            "photo_url": "",
+        }
+        if errors:
+            return (
+                render_template(
+                    "compra_form.html",
+                    **_purchase_form_context(
+                        conn,
+                        purchase=None,
+                        mode="new",
+                        form=form_view,
+                        lines=lines or [_default_purchase_line()],
+                        errors=errors,
+                    ),
+                ),
+                422,
+            )
+        timestamp = domain.now_iso()
+        purchase_id = db.execute_write(
+            conn,
+            """
+            INSERT INTO purchases
+                (date, supplier, invoice_number, total, photo_url, notes,
+                 created_at, updated_at)
+            VALUES (?, ?, ?, ?, '', ?, ?, ?)
+            """,
+            (
+                header["date"],
+                header["supplier"],
+                header["invoice_number"],
+                header["total"] or computed_total,
+                header["notes"],
+                timestamp,
+                timestamp,
+            ),
+        )
+        photo_url = ""
+        if photo is not None:
+            try:
+                photo_url = storage.save_purchase_photo(photo, purchase_id)
+            except storage.StorageError as exc:
+                db.execute_write(conn, "DELETE FROM purchases WHERE id = ?", (purchase_id,))
+                errors["photo"] = str(exc)
+                return (
+                    render_template(
+                        "compra_form.html",
+                        **_purchase_form_context(
+                            conn,
+                            purchase=None,
+                            mode="new",
+                            form=form_view,
+                            lines=lines,
+                            errors=errors,
+                        ),
+                    ),
+                    422,
+                )
+            db.execute_write(
+                conn,
+                "UPDATE purchases SET photo_url = ? WHERE id = ?",
+                (photo_url, purchase_id),
+            )
+        _save_purchase_lines(
+            conn,
+            purchase_id,
+            header["date"],
+            lines,
+            header["supplier"],
+            timestamp,
+        )
+        return redirect(url_for("purchase_detail", purchase_id=purchase_id, ok="compra_creada"))
+
+    def _purchase_lines_from_items(conn, purchase_id: int) -> list[dict]:
+        lines = []
+        for item in _purchase_items(conn, purchase_id):
+            lines.append(
+                {
+                    "supply_id": item["supply_id"],
+                    "presentation_id": item.get("presentation_id") or "",
+                    "quantity_raw": domain.format_number_input(item["quantity"]),
+                    "unit_cost_raw": domain.format_number_input(item["unit_cost"]),
+                    "new_name": "",
+                    "new_category": "Medicina",
+                    "new_unit": "ml",
+                    "is_new": False,
+                    "supply_name": item["supply_name"],
+                    "supply_unit": item["supply_unit"],
+                    "presentation_name": item.get("presentation_name") or "",
+                    "unit_factor": item.get("unit_factor") or 1.0,
+                    "supply_data": None,
+                }
+            )
+        return lines or [_default_purchase_line()]
+
+    @app.get("/insumos/compras/<int:purchase_id>")
+    def purchase_detail(purchase_id: int):
+        conn = _request_db()
+        purchase = _purchase_or_404(conn, purchase_id)
+        items = _purchase_items(conn, purchase_id)
+        return render_template(
+            "compra_detail.html",
+            active="insumos",
+            purchase=purchase,
+            items=items,
+            computed_total=round(sum(item["line_cost"] for item in items), 2),
+        )
+
+    @app.route("/insumos/compras/<int:purchase_id>/editar", methods=["GET", "POST"])
+    def purchase_edit(purchase_id: int):
+        conn = _request_db()
+        purchase = _purchase_or_404(conn, purchase_id)
+        if request.method == "GET":
+            form = {
+                "date": purchase["date"],
+                "supplier": purchase["supplier"],
+                "invoice_number": purchase["invoice_number"],
+                "total": domain.format_quantity(purchase["total"]),
+                "notes": purchase["notes"],
+                "photo_url": purchase.get("photo_url") or "",
+            }
+            return render_template(
+                "compra_form.html",
+                **_purchase_form_context(
+                    conn,
+                    purchase=purchase,
+                    mode="edit",
+                    form=form,
+                    lines=_purchase_lines_from_items(conn, purchase_id),
+                ),
+            )
+        header, errors = _parse_purchase_header(request.form)
+        lines, line_errors, _ = _purchase_lines_from_form(conn, request.form)
+        errors.update(line_errors)
+        photo = None
+        try:
+            photo = storage.read_photo(request.files.get("photo"))
+        except storage.PhotoError as exc:
+            errors["photo"] = str(exc)
+        valid_lines = bool(lines) and all(
+            line.get("quantity") is not None
+            and line.get("unit_cost") is not None
+            and not errors.get(f"line_{index}_supply_id")
+            and not errors.get(f"line_{index}_new_name")
+            and not errors.get(f"line_{index}_presentation_id")
+            for index, line in enumerate(lines)
+        )
+        computed_total = round(sum(line.get("line_cost") or 0 for line in lines), 2)
+        if valid_lines and "total" not in errors:
+            if header["total"] is None:
+                header["total"] = computed_total
+            elif abs(header["total"] - computed_total) > 0.009:
+                errors["total"] = (
+                    f"La suma de las líneas ({domain.format_number(computed_total, 2)}) "
+                    "no coincide con el total de la factura "
+                    f"({domain.format_number(header['total'], 2)})."
+                )
+        form_view = {
+            "date": header["date"] or domain.clean_line(request.form.get("date"), 20),
+            "supplier": header["supplier"],
+            "invoice_number": header["invoice_number"],
+            "total": header["total_raw"] if header["total_raw"] else (str(computed_total) if computed_total else ""),
+            "notes": header["notes"],
+            "photo_url": purchase.get("photo_url") or "",
+        }
+        if errors:
+            return (
+                render_template(
+                    "compra_form.html",
+                    **_purchase_form_context(
+                        conn,
+                        purchase=purchase,
+                        mode="edit",
+                        form=form_view,
+                        lines=lines or _purchase_lines_from_items(conn, purchase_id),
+                        errors=errors,
+                    ),
+                ),
+                422,
+            )
+        old_photo = purchase.get("photo_url") or ""
+        uploaded_url = ""
+        if photo is not None:
+            try:
+                uploaded_url = storage.save_purchase_photo(photo, purchase_id)
+            except storage.StorageError as exc:
+                errors["photo"] = str(exc)
+                return (
+                    render_template(
+                        "compra_form.html",
+                        **_purchase_form_context(
+                            conn,
+                            purchase=purchase,
+                            mode="edit",
+                            form=form_view,
+                            lines=lines,
+                            errors=errors,
+                        ),
+                    ),
+                    422,
+                )
+        new_photo = old_photo
+        if uploaded_url:
+            new_photo = uploaded_url
+        elif request.form.get("remove_photo"):
+            new_photo = ""
+        negatives = _purchase_change_negatives(conn, purchase_id, lines)
+        if negatives:
+            if uploaded_url:
+                storage.delete_photo(uploaded_url)
+            errors["_form"] = (
+                "La compra dejaría stock negativo en: "
+                + ", ".join(
+                    f"{name} ({domain.format_quantity(qty)})"
+                    for name, qty in negatives
+                )
+                + ". Ajusta las cantidades o registra antes una salida/ajuste que lo explique."
+            )
+            return (
+                render_template(
+                    "compra_form.html",
+                    **_purchase_form_context(
+                        conn,
+                        purchase=purchase,
+                        mode="edit",
+                        form=form_view,
+                        lines=lines,
+                        errors=errors,
+                    ),
+                ),
+                422,
+            )
+        timestamp = domain.now_iso()
+        db.execute_write(
+            conn,
+            """
+            UPDATE purchases
+            SET date = ?, supplier = ?, invoice_number = ?, total = ?,
+                photo_url = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                header["date"],
+                header["supplier"],
+                header["invoice_number"],
+                header["total"] or computed_total,
+                new_photo,
+                header["notes"],
+                timestamp,
+                purchase_id,
+            ),
+        )
+        db.execute_write(
+            conn, "DELETE FROM supply_movements WHERE purchase_id = ?", (purchase_id,)
+        )
+        db.execute_write(
+            conn, "DELETE FROM purchase_items WHERE purchase_id = ?", (purchase_id,)
+        )
+        _save_purchase_lines(
+            conn,
+            purchase_id,
+            header["date"],
+            lines,
+            header["supplier"],
+            timestamp,
+        )
+        if old_photo and old_photo != new_photo:
+            storage.delete_photo(old_photo)
+        return redirect(url_for("purchase_detail", purchase_id=purchase_id, ok="compra_actualizada"))
+
+    @app.post("/insumos/compras/<int:purchase_id>/eliminar")
+    def purchase_delete(purchase_id: int):
+        conn = _request_db()
+        purchase = _purchase_or_404(conn, purchase_id)
+        if _purchase_change_negatives(conn, purchase_id, None):
+            return redirect(
+                url_for("purchase_detail", purchase_id=purchase_id, error="compra_stock_negativo")
+            )
+        db.execute_write(
+            conn, "DELETE FROM supply_movements WHERE purchase_id = ?", (purchase_id,)
+        )
+        db.execute_write(
+            conn, "DELETE FROM purchase_items WHERE purchase_id = ?", (purchase_id,)
+        )
+        db.execute_write(conn, "DELETE FROM purchases WHERE id = ?", (purchase_id,))
+        if purchase.get("photo_url"):
+            storage.delete_photo(purchase["photo_url"])
+        return redirect(url_for("compras", ok="compra_eliminada"))
 
     # ------------------------------------------------------------------
     # Datos, exportaciones y salud
@@ -2007,6 +3668,12 @@ def create_app(test_config: dict | None = None) -> Flask:
                 JOIN animals a ON a.id = w.animal_id
                 WHERE a.is_deleted = 0 AND w.photo_url <> ''
                 """,
+            )["n"],
+            "supplies": db.fetch_one(
+                conn, "SELECT COUNT(*) AS n FROM supplies"
+            )["n"],
+            "purchases": db.fetch_one(
+                conn, "SELECT COUNT(*) AS n FROM purchases"
             )["n"],
         }
         return render_template("datos.html", active="datos", counts=counts)
@@ -2225,6 +3892,17 @@ def create_app(test_config: dict | None = None) -> Flask:
             ),
             "saneamiento": db.fetch_all(
                 conn, "SELECT * FROM weight_sanitation ORDER BY id"
+            ),
+            "insumos": db.fetch_all(conn, "SELECT * FROM supplies ORDER BY id"),
+            "insumos_presentaciones": db.fetch_all(
+                conn, "SELECT * FROM supply_presentations ORDER BY id"
+            ),
+            "compras": db.fetch_all(conn, "SELECT * FROM purchases ORDER BY id"),
+            "compras_lineas": db.fetch_all(
+                conn, "SELECT * FROM purchase_items ORDER BY id"
+            ),
+            "insumos_movimientos": db.fetch_all(
+                conn, "SELECT * FROM supply_movements ORDER BY id"
             ),
         }
         return _download_json(f"respaldo-ganaderia-{_today_iso()}.json", payload)

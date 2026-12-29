@@ -1296,7 +1296,7 @@
               input.dataset.previewObjectUrl = url;
               photoStatus(
                 input,
-                "Foto lista (" + Math.max(1, Math.round(output.size / 1024)) + " KB). Se guardará con el pesaje."
+                "Foto lista (" + Math.max(1, Math.round(output.size / 1024)) + " KB). Se guardará con el registro."
               );
             })
             .catch(function () {
@@ -1317,6 +1317,332 @@
         });
       })(inputs[i]);
     }
+  }
+
+  /* Formulario de compras: líneas dinámicas, presentaciones y totales. */
+  function readSupplyCatalog() {
+    var node = document.getElementById("catalogo-insumos");
+    if (!node) {
+      return [];
+    }
+    var raw = node.getAttribute("data-supply-catalog") || "";
+    if (!raw) {
+      return [];
+    }
+    try {
+      var parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function setupPurchaseForm() {
+    var form = document.querySelector("[data-purchase-form]");
+    if (!form) {
+      return;
+    }
+    var catalog = readSupplyCatalog();
+    var byId = {};
+    for (var c = 0; c < catalog.length; c += 1) {
+      byId[String(catalog[c].id)] = catalog[c];
+    }
+    var container = form.querySelector("[data-purchase-lines]");
+    var template = document.getElementById("purchase-line-template");
+    var addButton = form.querySelector("[data-add-line]");
+    var totalInput = form.querySelector("[data-purchase-total]");
+    var totalHint = form.querySelector("[data-total-hint]");
+    var sumEl = form.querySelector("[data-lines-sum]");
+    if (!container) {
+      return;
+    }
+
+    function parseAmount(value) {
+      var text = (value || "").toString().trim();
+      if (!text) {
+        return null;
+      }
+      if (text.indexOf(",") !== -1 && text.indexOf(".") !== -1) {
+        text = text.replace(/\./g, "").replace(",", ".");
+      } else if (text.indexOf(",") !== -1) {
+        text = text.replace(",", ".");
+      } else if (/^\d{1,3}(\.\d{3})+$/.test(text)) {
+        text = text.replace(/\./g, "");
+      }
+      var number = Number(text);
+      if (!isFinite(number) || number < 0) {
+        return null;
+      }
+      return number;
+    }
+
+    function formatMoney(value) {
+      var number = isFinite(value) ? value : 0;
+      try {
+        return number.toLocaleString("es-CO", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+      } catch (error) {
+        return number.toFixed(2).replace(".", ",");
+      }
+    }
+
+    function formatQty(value) {
+      var number = isFinite(value) ? value : 0;
+      var text = number.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+      return (text || "0").replace(".", ",");
+    }
+
+    function lineParts(line) {
+      var supplySelect = line.querySelector("[data-line-supply]");
+      var presentationSelect = line.querySelector("[data-line-presentation]");
+      var isNew = supplySelect && supplySelect.value === "__new__";
+      var supply = !isNew && supplySelect ? byId[supplySelect.value] : null;
+      var factor = 1;
+      var presentationName = "";
+      var unit = "";
+      if (isNew) {
+        var unitSelect = line.querySelector("[data-line-new-unit]");
+        unit = unitSelect ? unitSelect.value : "";
+      } else if (supply) {
+        unit = supply.unit;
+        if (presentationSelect && presentationSelect.value) {
+          var list = supply.presentations || [];
+          for (var i = 0; i < list.length; i += 1) {
+            if (String(list[i].id) === String(presentationSelect.value)) {
+              factor = Number(list[i].factor) || 1;
+              presentationName = list[i].name;
+              break;
+            }
+          }
+        }
+      }
+      return {
+        supplySelect: supplySelect,
+        presentationSelect: presentationSelect,
+        isNew: isNew,
+        supply: supply,
+        factor: factor,
+        presentationName: presentationName,
+        unit: unit,
+      };
+    }
+
+    function updateTotals() {
+      var lines = container.querySelectorAll("[data-line]");
+      var sum = 0;
+      for (var i = 0; i < lines.length; i += 1) {
+        sum += Number(lines[i].dataset.subtotal || 0);
+      }
+      if (sumEl) {
+        sumEl.textContent = formatMoney(sum);
+      }
+      if (!totalInput || !totalHint) {
+        return;
+      }
+      var raw = totalInput.value.trim();
+      totalHint.classList.remove("field-help--error", "field-help--ok");
+      if (!raw) {
+        totalHint.textContent =
+          "Si lo dejas vacío se usará la suma de las líneas: " + formatMoney(sum) + ".";
+        return;
+      }
+      var declared = parseAmount(raw);
+      if (declared === null) {
+        totalHint.textContent = "Escribe un total válido o déjalo vacío.";
+        totalHint.classList.add("field-help--error");
+        return;
+      }
+      if (Math.abs(declared - sum) > 0.009) {
+        totalHint.textContent =
+          "La suma de las líneas (" +
+          formatMoney(sum) +
+          ") no coincide con el total de la factura (" +
+          formatMoney(declared) +
+          "). Se avisará al guardar.";
+        totalHint.classList.add("field-help--error");
+        return;
+      }
+      totalHint.textContent = "El total coincide con la suma de las líneas.";
+      totalHint.classList.add("field-help--ok");
+    }
+
+    function updateLine(line) {
+      var parts = lineParts(line);
+      var qtyInput = line.querySelector("[data-line-quantity]");
+      var costInput = line.querySelector("[data-line-cost]");
+      var subtotalEl = line.querySelector("[data-line-subtotal]");
+      var baseEl = line.querySelector("[data-line-base]");
+      var quantity = parseAmount(qtyInput ? qtyInput.value : "");
+      var cost = parseAmount(costInput ? costInput.value : "");
+      var subtotal = quantity !== null && cost !== null ? quantity * cost : 0;
+      if (subtotalEl) {
+        subtotalEl.textContent = formatMoney(subtotal);
+      }
+      line.dataset.subtotal = subtotal ? String(subtotal) : "";
+      if (baseEl) {
+        if (quantity !== null && quantity > 0 && parts.unit) {
+          var baseQty = quantity * parts.factor;
+          var text = "Equivale a " + formatQty(baseQty) + " " + parts.unit;
+          if (parts.factor !== 1) {
+            text +=
+              " · " +
+              (parts.presentationName ? parts.presentationName : "presentación");
+          }
+          if (baseQty > 0 && cost !== null) {
+            text += " · costo base " + formatMoney(subtotal / baseQty) + "/" + parts.unit;
+          }
+          baseEl.textContent = text;
+        } else {
+          baseEl.textContent = "";
+        }
+      }
+      updateTotals();
+    }
+
+    function populatePresentations(line, keepValue) {
+      var parts = lineParts(line);
+      var select = parts.presentationSelect;
+      if (!select) {
+        return;
+      }
+      var supply = parts.supply;
+      var previous = keepValue !== undefined ? String(keepValue || "") : select.value;
+      select.innerHTML = "";
+      var baseOption = document.createElement("option");
+      baseOption.value = "";
+      baseOption.textContent = supply
+        ? "Unidad base (× 1 " + supply.unit + ")"
+        : "Unidad base (× 1)";
+      select.appendChild(baseOption);
+      var matched = "";
+      if (supply && supply.presentations) {
+        for (var i = 0; i < supply.presentations.length; i += 1) {
+          var item = supply.presentations[i];
+          var option = document.createElement("option");
+          option.value = String(item.id);
+          option.textContent =
+            item.name + " (× " + item.factor + " " + supply.unit + ")";
+          select.appendChild(option);
+          if (String(item.id) === previous) {
+            matched = String(item.id);
+          }
+        }
+      }
+      select.value = matched;
+    }
+
+    function syncLine(line, forcePresentations) {
+      var parts = lineParts(line);
+      var wrap = line.querySelector("[data-line-presentation-wrap]");
+      var newBlocks = line.querySelectorAll("[data-line-new]");
+      for (var i = 0; i < newBlocks.length; i += 1) {
+        newBlocks[i].hidden = !parts.isNew;
+      }
+      if (wrap) {
+        wrap.hidden = parts.isNew;
+      }
+      if (!parts.isNew && (forcePresentations || !parts.presentationSelect.dataset.populated)) {
+        populatePresentations(line);
+        if (parts.presentationSelect) {
+          parts.presentationSelect.dataset.populated = "1";
+        }
+      }
+      if (parts.isNew && parts.presentationSelect) {
+        parts.presentationSelect.value = "";
+        parts.presentationSelect.dataset.populated = "";
+      }
+      updateLine(line);
+    }
+
+    function bindLine(line) {
+      var supplySelect = line.querySelector("[data-line-supply]");
+      var presentationSelect = line.querySelector("[data-line-presentation]");
+      var qtyInput = line.querySelector("[data-line-quantity]");
+      var costInput = line.querySelector("[data-line-cost]");
+      var unitSelect = line.querySelector("[data-line-new-unit]");
+      var removeButton = line.querySelector("[data-remove-line]");
+      if (supplySelect) {
+        supplySelect.addEventListener("change", function () {
+          if (presentationSelect) {
+            presentationSelect.dataset.populated = "";
+          }
+          syncLine(line, true);
+        });
+      }
+      if (presentationSelect) {
+        presentationSelect.addEventListener("change", function () {
+          updateLine(line);
+        });
+      }
+      if (unitSelect) {
+        unitSelect.addEventListener("change", function () {
+          updateLine(line);
+        });
+      }
+      if (qtyInput) {
+        qtyInput.addEventListener("input", function () {
+          updateLine(line);
+        });
+      }
+      if (costInput) {
+        costInput.addEventListener("input", function () {
+          updateLine(line);
+        });
+      }
+      if (removeButton) {
+        removeButton.addEventListener("click", function () {
+          var all = container.querySelectorAll("[data-line]");
+          if (all.length > 1) {
+            line.parentNode.removeChild(line);
+            updateTotals();
+            return;
+          }
+          if (supplySelect) {
+            supplySelect.value = "";
+          }
+          if (presentationSelect) {
+            presentationSelect.dataset.populated = "";
+          }
+          if (qtyInput) {
+            qtyInput.value = "";
+          }
+          if (costInput) {
+            costInput.value = "";
+          }
+          var newName = line.querySelector('input[name="line_new_name"]');
+          if (newName) {
+            newName.value = "";
+          }
+          syncLine(line, true);
+        });
+      }
+    }
+
+    var existing = container.querySelectorAll("[data-line]");
+    for (var i = 0; i < existing.length; i += 1) {
+      bindLine(existing[i]);
+      syncLine(existing[i], true);
+    }
+
+    if (addButton && template) {
+      addButton.addEventListener("click", function () {
+        var fragment = template.content.cloneNode(true);
+        var line = fragment.querySelector("[data-line]");
+        container.appendChild(fragment);
+        bindLine(line);
+        syncLine(line, true);
+        var first = line.querySelector("[data-line-supply]");
+        if (first) {
+          first.focus();
+        }
+      });
+    }
+    if (totalInput) {
+      totalInput.addEventListener("input", updateTotals);
+    }
+    updateTotals();
   }
 
   function setupPhotoDialog() {
@@ -1495,6 +1821,7 @@
     setupPendingSearch();
     setupPhotoPickers();
     setupPhotoDialog();
+    setupPurchaseForm();
     setupCharts();
   }
 

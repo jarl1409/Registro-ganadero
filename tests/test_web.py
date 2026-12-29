@@ -781,6 +781,11 @@ def test_datos_page_and_csv_headers(client, add_animal):
         "pesajes",
         "vacunaciones",
         "saneamiento",
+        "insumos",
+        "insumos_presentaciones",
+        "compras",
+        "compras_lineas",
+        "insumos_movimientos",
     }
     assert payload["pesajes"][0]["kg"] == 300.0
     assert payload["vacunaciones"][0]["next_due_date"] is None
@@ -1751,7 +1756,7 @@ def test_products_catalog_page_and_embeddable_catalog(client):
     assert 'data-dose-suggestions' in quick
 
 
-def test_sanitation_and_vaccination_save_canonical_names(client, add_animal):
+def test_sanitation_and_vaccination_save_names_case_insensitively(client, add_animal):
     animal = animal_id_from(add_animal("A-101", name="Canela"))
     quick = client.post(
         f"/animales/{animal}/pesar",
@@ -1761,7 +1766,7 @@ def test_sanitation_and_vaccination_save_canonical_names(client, add_animal):
             "operator": "Ana",
             "notes": "",
             "san_vaccination": "1",
-            "san_vaccine_product": ["delcifox", "Imidocorb", "Oxitretraciclina", "Ivermectina"],
+            "san_vaccine_product": ["delcinfox", "Imidocarb-lh", "oxitetraciclina", "Ivermectina"],
             "san_vaccine_dose": ["5", "5", "20", "2"],
             "san_vaccine_lot": ["", "", "", ""],
             "san_vaccine_next_due": ["", "", "", ""],
@@ -1779,13 +1784,13 @@ def test_sanitation_and_vaccination_save_canonical_names(client, add_animal):
     assert payload["saneamiento"][0]["vaccine_product"] == "Delcinfox"
     assert payload["vacunaciones"][0]["dose"] == "5 ml"
 
-    # Editar vacunación con alias también guarda el nombre canónico y actualiza el resumen.
+    # Editar vacunación reconoce el nombre sin distinguir mayúsculas.
     vaccination_id = payload["vacunaciones"][0]["id"]
     edited = client.post(
         f"/vacunaciones/{vaccination_id}/editar",
         data={
             "date": offset_iso(-1),
-            "product": "Delcifox",
+            "product": "DELCINFOX",
             "dose": "4",
             "vaccine_lot": "",
             "operator": "Ana",
@@ -1799,20 +1804,20 @@ def test_sanitation_and_vaccination_save_canonical_names(client, add_animal):
     assert updated["vacunaciones"][0]["dose"] == "4 ml"
     assert updated["saneamiento"][0]["vaccine_product"] == "Delcinfox"
 
-    # Las sugerencias del datalist muestran nombres canónicos y el catálogo activo.
+    # Las sugerencias del datalist muestran los nombres del catálogo.
     detail = body(client.get(f"/animales/{animal}"))
     assert '<option value="Delcinfox"></option>' in detail
     assert '<option value="Ivermectina"></option>' in detail
     assert "data-dose-weight=" in detail
 
 
-def test_product_edit_rename_propagates_alias_formula_and_toggle(client, add_animal):
+def test_product_edit_rename_propagates_formula_and_toggle(client, add_animal):
     animal = animal_id_from(add_animal("A-102", name="Rayo"))
     created = client.post(
         f"/animales/{animal}/vacunaciones",
         data={
             "date": offset_iso(-1),
-            "product": "Imidocorb",
+            "product": "Imidocarb-LH",
             "dose": "5",
             "vaccine_lot": "",
             "operator": "Ana",
@@ -1835,7 +1840,6 @@ def test_product_edit_rename_propagates_alias_formula_and_toggle(client, add_ani
         f"/productos/{product_id}/editar",
         data={
             "name": "Imidocarb-LH",
-            "aliases": "Imidocarb, Imidocorb, Imidocor",
             "formula_type": "linear",
             "dose_ml": "3",
             "per_kg": "100",
@@ -1853,7 +1857,6 @@ def test_product_edit_rename_propagates_alias_formula_and_toggle(client, add_ani
         f"/productos/{product_id}/editar",
         data={
             "name": "Imidocarb Plus",
-            "aliases": "Imidocarb, Imidocorb",
             "formula_type": "linear",
             "dose_ml": "3",
             "per_kg": "100",
@@ -1889,7 +1892,6 @@ def test_product_validation_conflicts_and_new_product(client):
         "/productos/nuevo",
         data={
             "name": "delcinfox",
-            "aliases": "",
             "formula_type": "none",
             "rounding": "integer",
             "is_active": "1",
@@ -1898,24 +1900,25 @@ def test_product_validation_conflicts_and_new_product(client):
     assert duplicate.status_code == 422
     assert "Ya existe un producto" in body(duplicate)
 
-    alias_clash = client.post(
+    # Un nombre distinto al del catálogo se guarda tal cual, aunque antes fuera alias.
+    created = client.post(
         "/productos/nuevo",
         data={
-            "name": "Nuevo",
-            "aliases": "Delcifox",
+            "name": "Delcifox",
             "formula_type": "none",
             "rounding": "integer",
             "is_active": "1",
         },
     )
-    assert alias_clash.status_code == 422
-    assert "ya pertenece" in body(alias_clash)
+    assert created.status_code == 302
+    page = body(client.get("/productos"))
+    assert "Delcifox" in page
+    assert "Alias" not in page
 
     created = client.post(
         "/productos/nuevo",
         data={
             "name": "Producto Nuevo",
-            "aliases": "Variante Nueva",
             "formula_type": "options",
             "dose_ml": "",
             "per_kg": "",
@@ -2057,3 +2060,712 @@ def test_animals_list_shows_gain_and_days_instead_of_vaccine(client, add_animal)
     assert "Sin variación" in listing
     assert "Sin pesajes" in listing
     assert "Sin registro" not in listing
+
+
+# ---------------------------------------------------------------------------
+# Insumos, compras y movimientos
+# ---------------------------------------------------------------------------
+
+
+def _supply_id_from(response) -> int:
+    location = response.headers["Location"]
+    match = re.search(r"/insumos/(\d+)", location)
+    assert match, f"Sin id de insumo en {location!r}"
+    return int(match.group(1))
+
+
+def _purchase_id_from(response) -> int:
+    location = response.headers["Location"]
+    match = re.search(r"/insumos/compras/(\d+)", location)
+    assert match, f"Sin id de compra en {location!r}"
+    return int(match.group(1))
+
+
+def _backup(client) -> dict:
+    response = client.get("/exportar/respaldo.json")
+    assert response.status_code == 200
+    return json.loads(response.get_data(as_text=True))
+
+
+def _product_id_by_name(client, name: str) -> int:
+    page = body(client.get("/productos"))
+    for match in re.finditer(r'action="/productos/(\d+)/editar"', page):
+        block = page[match.start():match.start() + 4000]
+        if f'value="{name}"' in block:
+            return int(match.group(1))
+    raise AssertionError(f"No se encontró el producto {name!r}")
+
+
+def _create_supply(client, **overrides):
+    data = {
+        "name": "Insumo",
+        "category": "Medicina",
+        "unit": "ml",
+        "min_stock": "",
+        "product_id": "",
+        "notes": "",
+        "initial_quantity": "",
+        "initial_unit_cost": "",
+        "initial_date": today_iso(),
+    }
+    data.update(overrides)
+    return client.post("/insumos/nuevo", data=data)
+
+
+def _purchase_form(**overrides) -> MultiDict:
+    fields = [
+        ("date", offset_iso(-1)),
+        ("supplier", "Agropecuaria La Vega"),
+        ("invoice_number", "000123"),
+        ("total", ""),
+        ("notes", ""),
+        ("line_supply_id", ""),
+        ("line_presentation_id", ""),
+        ("line_quantity", ""),
+        ("line_unit_cost", ""),
+        ("line_new_name", ""),
+        ("line_new_category", "Medicina"),
+        ("line_new_unit", "ml"),
+    ]
+    form = MultiDict()
+    for key, value in fields:
+        form.add(key, value)
+    for key, value in overrides.items():
+        form[key] = value
+    return form
+
+
+def test_supply_create_list_filters_and_low_stock_alert(client):
+    created = _create_supply(
+        client,
+        name="Sal mineral",
+        category="Alimento",
+        unit="kg",
+        min_stock="10",
+        notes="Para el lote Norte",
+        initial_quantity="25",
+        initial_unit_cost="2.000",
+        initial_date=offset_iso(-3),
+    )
+    assert created.status_code == 302
+    supply_id = _supply_id_from(created)
+    assert "ok=insumo_creado" in created.headers["Location"]
+
+    detail = client.get(f"/insumos/{supply_id}")
+    assert detail.status_code == 200
+    html = body(detail)
+    assert "Sal mineral" in html
+    assert "25,00" in html
+    assert "2.000,00" in html
+    assert "50.000,00" in html
+    assert "Stock inicial" in html
+
+    backup = _backup(client)
+    supply = backup["insumos"][0]
+    assert supply["name"] == "Sal mineral"
+    assert supply["category"] == "Alimento"
+    assert supply["unit"] == "kg"
+    assert backup["insumos_movimientos"][0]["kind"] == "apertura"
+    assert backup["insumos_movimientos"][0]["quantity"] == 25.0
+    assert backup["insumos_movimientos"][0]["total_cost"] == 50000.0
+
+    listing = body(client.get("/insumos"))
+    assert "Sal mineral" in listing
+    assert "Stock OK" in listing
+    assert "Productos sin insumo vinculado" in listing
+
+    # Un insumo con stock por debajo del mínimo dispara avisos en listado y panel.
+    low = _create_supply(
+        client,
+        name="Ivermectina",
+        category="Medicina",
+        unit="ml",
+        min_stock="10",
+        initial_quantity="3",
+        initial_unit_cost="120",
+        initial_date=offset_iso(-2),
+    )
+    assert low.status_code == 302
+    listing = body(client.get("/insumos"))
+    assert "Ivermectina" in listing
+    assert "Stock bajo" in listing
+    dashboard = body(client.get("/"))
+    assert "Insumos con stock bajo" in dashboard
+    assert "Ivermectina" in dashboard
+
+    filtered = body(client.get("/insumos?categoria=Alimento"))
+    assert "Sal mineral" in filtered
+    assert "Ivermectina" not in filtered
+    searched = body(client.get("/insumos?q=iver"))
+    assert "Ivermectina" in searched
+    assert "Sal mineral" not in searched
+
+    # No se puede eliminar un insumo con movimientos.
+    blocked = client.post(f"/insumos/{supply_id}/eliminar")
+    assert blocked.status_code == 302
+    assert "error=insumo_con_movimientos" in blocked.headers["Location"]
+    assert client.get(f"/insumos/{supply_id}").status_code == 200
+
+    # Validación de duplicados y unidad inválida.
+    duplicate = _create_supply(client, name="sal mineral", unit="kg")
+    assert duplicate.status_code == 422
+    assert "Ya existe un insumo" in body(duplicate)
+
+
+def test_purchase_with_presentation_photo_total_and_recalculation(client):
+    created = _create_supply(client, name="Oxitetraciclina", unit="ml", min_stock="20")
+    assert created.status_code == 302
+    supply_id = _supply_id_from(created)
+    assert _backup(client)["insumos_movimientos"] == []
+
+    presentation = client.post(
+        f"/insumos/{supply_id}/presentaciones",
+        data={"name": "Frasco 100 ml", "factor": "100"},
+    )
+    assert presentation.status_code == 302
+    assert "presentacion_creada" in presentation.headers["Location"]
+    pres_id = _backup(client)["insumos_presentaciones"][0]["id"]
+    duplicate_pres = client.post(
+        f"/insumos/{supply_id}/presentaciones",
+        data={"name": "frasco 100 ml", "factor": "50"},
+    )
+    assert duplicate_pres.status_code == 422
+    assert "Ya existe una presentación" in body(duplicate_pres)
+
+    # Total de factura distinto a la suma de líneas: se avisa y no se guarda.
+    mismatch = _purchase_form(
+        total="10000",
+        line_supply_id=str(supply_id),
+        line_presentation_id=str(pres_id),
+        line_quantity="2",
+        line_unit_cost="4000",
+        photo=(io.BytesIO(PNG_BYTES), "factura.png"),
+    )
+    bad = client.post(
+        "/insumos/compras/nueva", data=mismatch, content_type="multipart/form-data"
+    )
+    assert bad.status_code == 422
+    assert "no coincide con el total de la factura" in body(bad)
+    assert _backup(client)["compras"] == []
+
+    # Fecha futura rechazada.
+    future = _purchase_form(
+        date=offset_iso(1),
+        line_supply_id=str(supply_id),
+        line_quantity="1",
+        line_unit_cost="100",
+    )
+    assert client.post("/insumos/compras/nueva", data=future).status_code == 422
+
+    # Compra de ayer con foto, presentación y total correcto.
+    good = _purchase_form(
+        date=offset_iso(-1),
+        total="8000",
+        line_supply_id=str(supply_id),
+        line_presentation_id=str(pres_id),
+        line_quantity="2",
+        line_unit_cost="4000",
+        photo=(io.BytesIO(PNG_BYTES), "factura.png"),
+    )
+    saved = client.post(
+        "/insumos/compras/nueva", data=good, content_type="multipart/form-data"
+    )
+    assert saved.status_code == 302
+    purchase_id = _purchase_id_from(saved)
+    assert "ok=compra_creada" in saved.headers["Location"]
+
+    detail = body(client.get(f"/insumos/compras/{purchase_id}"))
+    assert "Agropecuaria La Vega" in detail
+    assert "Frasco 100 ml" in detail
+    assert "200,00" in detail
+    backup = _backup(client)
+    purchase = backup["compras"][0]
+    assert purchase["id"] == purchase_id
+    assert purchase["date"] == offset_iso(-1)
+    assert purchase["total"] == 8000.0
+    photo_url = purchase["photo_url"]
+    assert photo_url.startswith("/medios/compras/")
+    assert client.get(photo_url).status_code == 200
+    item = backup["compras_lineas"][0]
+    assert item["base_quantity"] == 200.0
+    assert item["unit_cost"] == 4000.0
+    assert item["line_cost"] == 8000.0
+    movement = backup["insumos_movimientos"][0]
+    assert movement["kind"] == "entrada"
+    assert movement["quantity"] == 200.0
+    assert movement["unit_cost"] == 40.0
+    assert movement["total_cost"] == 8000.0
+
+    supply_detail = body(client.get(f"/insumos/{supply_id}"))
+    assert "200,00" in supply_detail
+    assert "40,00" in supply_detail
+    assert "8.000,00" in supply_detail
+
+    # Editar la compra revierte y recalcula el stock y el costo promedio.
+    edited = client.post(
+        f"/insumos/compras/{purchase_id}/editar",
+        data=_purchase_form(
+            date=offset_iso(-1),
+            supplier="Agropecuaria La Vega",
+            invoice_number="000123",
+            total="4100",
+            line_supply_id=str(supply_id),
+            line_presentation_id=str(pres_id),
+            line_quantity="1",
+            line_unit_cost="4100",
+        ),
+    )
+    assert edited.status_code == 302
+    backup = _backup(client)
+    assert backup["compras"][0]["total"] == 4100.0
+    assert backup["compras"][0]["photo_url"] == photo_url
+    item = backup["compras_lineas"][0]
+    assert item["base_quantity"] == 100.0
+    movement = backup["insumos_movimientos"][0]
+    assert movement["quantity"] == 100.0
+    assert movement["unit_cost"] == 41.0
+    supply_detail = body(client.get(f"/insumos/{supply_id}"))
+    assert "4.100,00" in supply_detail
+
+    # La compra también puede crear un insumo nuevo al vuelo.
+    inline = _purchase_form(
+        date=offset_iso(-1),
+        supplier="Depósito Central",
+        total="180000",
+        line_supply_id="__new__",
+        line_new_name="Sal mineral 80",
+        line_new_category="Alimento",
+        line_new_unit="kg",
+        line_quantity="2",
+        line_unit_cost="90000",
+    )
+    inline_saved = client.post("/insumos/compras/nueva", data=inline)
+    assert inline_saved.status_code == 302
+    backup = _backup(client)
+    new_supply = [s for s in backup["insumos"] if s["name"] == "Sal mineral 80"][0]
+    assert new_supply["category"] == "Alimento"
+    assert new_supply["unit"] == "kg"
+    new_movement = [
+        m for m in backup["insumos_movimientos"] if m["supply_id"] == new_supply["id"]
+    ][0]
+    assert new_movement["quantity"] == 2.0
+    assert new_movement["unit_cost"] == 90000.0
+
+    # Eliminar la compra revierte stock, movimientos y foto.
+    deleted = client.post(f"/insumos/compras/{purchase_id}/eliminar")
+    assert deleted.status_code == 302
+    assert "ok=compra_eliminada" in deleted.headers["Location"]
+    backup = _backup(client)
+    assert [p["id"] for p in backup["compras"]] == [backup["compras"][0]["id"]]
+    assert purchase_id not in [p["id"] for p in backup["compras"]]
+    assert client.get(photo_url).status_code == 404
+    assert not [m for m in backup["insumos_movimientos"] if m["purchase_id"] == purchase_id]
+    supply_detail = body(client.get(f"/insumos/{supply_id}"))
+    assert "0,00" in supply_detail
+
+    # La presentación se puede eliminar conservando las compras históricas.
+    removed_pres = client.post(f"/insumos/presentaciones/{pres_id}/eliminar")
+    assert removed_pres.status_code == 302
+    assert _backup(client)["insumos_presentaciones"] == []
+
+
+def test_vaccinations_sync_automatic_supply_movements(client, add_animal):
+    created_product = client.post(
+        "/productos/nuevo",
+        data={
+            "name": "Vacuna Prueba",
+            "formula_type": "none",
+            "rounding": "integer",
+            "is_active": "1",
+        },
+    )
+    assert created_product.status_code == 302
+    product_id = _product_id_by_name(client, "Vacuna Prueba")
+    animal = animal_id_from(add_animal("A-200", name="Estrella"))
+
+    def add_vaccination(dose="5", day=-1, product="Vacuna Prueba"):
+        return client.post(
+            f"/animales/{animal}/vacunaciones",
+            data={
+                "date": offset_iso(day),
+                "product": product,
+                "dose": dose,
+                "vaccine_lot": "",
+                "operator": "Ana",
+                "next_due_date": "",
+                "notes": "",
+            },
+        )
+
+    # Dos vacunaciones históricas antes de crear el insumo.
+    assert add_vaccination("5", -4).status_code == 302
+    assert add_vaccination("3 ml", -2).status_code == 302
+    backup = _backup(client)
+    vaccination_ids = [v["id"] for v in backup["vacunaciones"]]
+
+    # Al crear el insumo vinculado se muestra el consumo histórico y se exige
+    # stock inicial suficiente y anterior a la primera vacunación.
+    new_page = body(client.get(f"/insumos/nuevo?producto={product_id}"))
+    assert "Consumo histórico detectado" in new_page
+    assert "8,00 ml" in new_page
+    assert f'value="{offset_iso(-5)}"' in new_page
+
+    missing = _create_supply(client, name="Vacuna Prueba", product_id=str(product_id))
+    assert missing.status_code == 422
+    assert "Indica el stock inicial" in body(missing)
+
+    too_small = _create_supply(
+        client,
+        name="Vacuna Prueba",
+        product_id=str(product_id),
+        initial_quantity="5",
+        initial_date=offset_iso(-5),
+    )
+    assert too_small.status_code == 422
+    assert "al menos esa cantidad" in body(too_small)
+
+    late = _create_supply(
+        client,
+        name="Vacuna Prueba",
+        product_id=str(product_id),
+        initial_quantity="12",
+        initial_date=offset_iso(-1),
+    )
+    assert late.status_code == 422
+    assert "primera vacunación histórica" in body(late)
+
+    created = _create_supply(
+        client,
+        name="Vacuna Prueba",
+        product_id=str(product_id),
+        unit="ml",
+        initial_quantity="12",
+        initial_unit_cost="100",
+        initial_date=offset_iso(-5),
+    )
+    assert created.status_code == 302
+    supply_id = _supply_id_from(created)
+    backup = _backup(client)
+    movements = backup["insumos_movimientos"]
+    assert len(movements) == 3
+    apertura = [m for m in movements if m["kind"] == "apertura"][0]
+    assert apertura["quantity"] == 12.0
+    salidas = [m for m in movements if m["source_type"] == "vacunacion"]
+    assert sorted(-m["quantity"] for m in salidas) == [3.0, 5.0]
+    assert {m["source_id"] for m in salidas} == set(vaccination_ids)
+
+    # Editar la dosis actualiza la salida automática, no crea otra.
+    edited = client.post(
+        f"/vacunaciones/{vaccination_ids[0]}/editar",
+        data={
+            "date": offset_iso(-4),
+            "product": "vacuna prueba",
+            "dose": "2",
+            "vaccine_lot": "",
+            "operator": "Ana",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert edited.status_code == 302
+    backup = _backup(client)
+    salidas = [
+        m for m in backup["insumos_movimientos"] if m["source_type"] == "vacunacion"
+    ]
+    assert len(salidas) == 2
+    first = [m for m in salidas if m["source_id"] == vaccination_ids[0]][0]
+    assert first["quantity"] == -2.0
+    detail = body(client.get(f"/insumos/{supply_id}"))
+    assert "7,00" in detail  # 12 - 2 - 3
+    assert "100,00" in detail  # costo unitario inicial
+
+    # Cambiar el producto por uno sin insumo vinculado elimina la salida.
+    moved = client.post(
+        f"/vacunaciones/{vaccination_ids[0]}/editar",
+        data={
+            "date": offset_iso(-4),
+            "product": "Ivermectina libre",
+            "dose": "2",
+            "vaccine_lot": "",
+            "operator": "Ana",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert moved.status_code == 302
+    backup = _backup(client)
+    salidas = [
+        m for m in backup["insumos_movimientos"] if m["source_type"] == "vacunacion"
+    ]
+    assert [m["source_id"] for m in salidas] == [vaccination_ids[1]]
+
+    # Una vacunación nueva descuenta; al eliminarla se revierte.
+    extra = add_vaccination("4", -1)
+    assert extra.status_code == 302
+    backup = _backup(client)
+    salidas = [
+        m for m in backup["insumos_movimientos"] if m["source_type"] == "vacunacion"
+    ]
+    assert len(salidas) == 2
+    new_vaccination = [
+        v for v in backup["vacunaciones"] if v["dose"] == "4 ml"
+    ][0]
+    deleted = client.post(f"/vacunaciones/{new_vaccination['id']}/eliminar")
+    assert deleted.status_code == 302
+    backup = _backup(client)
+    salidas = [
+        m for m in backup["insumos_movimientos"] if m["source_type"] == "vacunacion"
+    ]
+    assert [m["source_id"] for m in salidas] == [vaccination_ids[1]]
+
+    # Una dosis no numérica no genera salida automática.
+    numeric = client.post(
+        f"/vacunaciones/{vaccination_ids[1]}/editar",
+        data={
+            "date": offset_iso(-2),
+            "product": "Vacuna Prueba",
+            "dose": "media dosis",
+            "vaccine_lot": "",
+            "operator": "Ana",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert numeric.status_code == 302
+    backup = _backup(client)
+    salidas = [
+        m for m in backup["insumos_movimientos"] if m["source_type"] == "vacunacion"
+    ]
+    assert salidas == []
+
+    # No se puede vincular un producto con vacunaciones históricas en edición
+    # si el stock actual quedaría negativo.
+    client.post(
+        "/productos/nuevo",
+        data={
+            "name": "Vacuna Sin Insumo",
+            "formula_type": "none",
+            "rounding": "integer",
+            "is_active": "1",
+        },
+    )
+    unlinked_product = _product_id_by_name(client, "Vacuna Sin Insumo")
+    assert add_vaccination("9", -1, product="Vacuna Sin Insumo").status_code == 302
+    other = _create_supply(
+        client,
+        name="Otro insumo",
+        unit="ml",
+        initial_quantity="2",
+        initial_date=offset_iso(-5),
+    )
+    assert other.status_code == 302
+    other_id = _supply_id_from(other)
+    blocked = client.post(
+        f"/insumos/{other_id}/editar",
+        data={
+            "name": "Otro insumo",
+            "category": "Medicina",
+            "unit": "ml",
+            "min_stock": "",
+            "product_id": str(unlinked_product),
+            "notes": "",
+        },
+    )
+    assert blocked.status_code == 422
+    assert "dejarían el stock negativo" in body(blocked)
+
+
+def test_manual_movements_adjustments_negative_and_purchase_guard(client):
+    created = _create_supply(
+        client,
+        name="Sal mineral",
+        category="Alimento",
+        unit="kg",
+        min_stock="5",
+        initial_quantity="10",
+        initial_unit_cost="1000",
+        initial_date=offset_iso(-5),
+    )
+    assert created.status_code == 302
+    supply_id = _supply_id_from(created)
+
+    def stock() -> float:
+        return round(
+            sum(m["quantity"] for m in _backup(client)["insumos_movimientos"] if m["supply_id"] == supply_id),
+            4,
+        )
+
+    def salida(quantity, **extra):
+        data = {"date": today_iso(), "quantity": str(quantity), "notes": "Consumo"}
+        data.update(extra)
+        return client.post(f"/insumos/{supply_id}/salidas", data=data)
+
+    assert salida(4).status_code == 302
+    assert stock() == 6.0
+    detail = body(client.get(f"/insumos/{supply_id}"))
+    assert "6,00" in detail
+
+    # Salida que deja stock negativo: se rechaza salvo confirmación expresa.
+    rejected = salida(20)
+    assert rejected.status_code == 422
+    rejected_html = body(rejected)
+    assert "supera el stock actual" in rejected_html
+    assert "Marca la casilla para confirmar stock negativo" in rejected_html
+    assert stock() == 6.0
+
+    confirmed = salida(20, allow_negative="1")
+    assert confirmed.status_code == 302
+    assert stock() == -14.0
+    detail = body(client.get(f"/insumos/{supply_id}"))
+    assert "está agotado" in detail
+
+    # Ajuste por conteo físico: fija el stock al valor contado.
+    adjusted = client.post(
+        f"/insumos/{supply_id}/ajustes",
+        data={"date": today_iso(), "counted_stock": "8", "notes": "Conteo mensual"},
+    )
+    assert adjusted.status_code == 302
+    assert stock() == 8.0
+    same = client.post(
+        f"/insumos/{supply_id}/ajustes",
+        data={"date": today_iso(), "counted_stock": "8", "notes": ""},
+    )
+    assert same.status_code == 422
+    assert "coincide con el actual" in body(same)
+
+    # Consumo del periodo en la ficha.
+    period = body(
+        client.get(f"/insumos/{supply_id}?desde={today_iso()}&hasta={today_iso()}")
+    )
+    assert "24,00" in period  # 4 + 20 consumidos
+
+    backup = _backup(client)
+    movements = [m for m in backup["insumos_movimientos"] if m["supply_id"] == supply_id]
+    apertura = [m for m in movements if m["kind"] == "apertura"][0]
+    # Los movimientos de apertura están protegidos.
+    protected = client.post(f"/insumos/movimientos/{apertura['id']}/eliminar")
+    assert protected.status_code == 302
+    assert "error=movimiento_protegido" in protected.headers["Location"]
+
+    big_sale = [m for m in movements if m["quantity"] == -20.0][0]
+    removed = client.post(f"/insumos/movimientos/{big_sale['id']}/eliminar")
+    assert removed.status_code == 302
+    assert stock() == 28.0
+
+    # Comprar y luego consumir más de lo comprado impide eliminar o reducir la compra.
+    bought = _purchase_form(
+        date=offset_iso(-1),
+        supplier="Agropecuaria La Vega",
+        total="200000",
+        line_supply_id=str(supply_id),
+        line_quantity="2",
+        line_unit_cost="100000",
+    )
+    saved = client.post("/insumos/compras/nueva", data=bought)
+    assert saved.status_code == 302
+    purchase_id = _purchase_id_from(saved)
+    assert stock() == 30.0
+    assert salida(29).status_code == 302
+    assert stock() == 1.0
+
+    blocked_delete = client.post(f"/insumos/compras/{purchase_id}/eliminar")
+    assert blocked_delete.status_code == 302
+    assert "error=compra_stock_negativo" in blocked_delete.headers["Location"]
+    assert stock() == 1.0
+    detail = body(client.get(blocked_delete.headers["Location"]))
+    assert "stock quedaría negativo" in detail
+
+    too_low = _purchase_form(
+        date=offset_iso(-1),
+        supplier="Agropecuaria La Vega",
+        total="50000",
+        line_supply_id=str(supply_id),
+        line_quantity="0.5",
+        line_unit_cost="100000",
+    )
+    blocked_edit = client.post(
+        f"/insumos/compras/{purchase_id}/editar", data=too_low
+    )
+    assert blocked_edit.status_code == 422
+    assert "dejaría stock negativo" in body(blocked_edit)
+    assert stock() == 1.0
+
+    # Respaldo y página de datos incluyen las nuevas tablas.
+    backup = _backup(client)
+    assert backup["compras"][0]["id"] == purchase_id
+    assert backup["compras_lineas"]
+    datos = body(client.get("/datos"))
+    assert "insumos" in datos
+    assert "compras" in datos
+
+
+def test_weight_sanitation_hooks_sync_supply_movements(client, add_animal):
+    client.post(
+        "/productos/nuevo",
+        data={
+            "name": "Vacuna Peso",
+            "formula_type": "none",
+            "rounding": "integer",
+            "is_active": "1",
+        },
+    )
+    product_id = _product_id_by_name(client, "Vacuna Peso")
+    created = _create_supply(
+        client,
+        name="Vacuna Peso",
+        product_id=str(product_id),
+        unit="ml",
+        initial_quantity="10",
+        initial_date=offset_iso(-5),
+    )
+    assert created.status_code == 302
+    supply_id = _supply_id_from(created)
+    animal = animal_id_from(add_animal("A-201", name="Nube"))
+
+    def stock() -> float:
+        return round(
+            sum(m["quantity"] for m in _backup(client)["insumos_movimientos"] if m["supply_id"] == supply_id),
+            4,
+        )
+
+    def post_weight(day, dose):
+        return client.post(
+            f"/animales/{animal}/pesar",
+            data={
+                "date": offset_iso(day),
+                "kg": "180",
+                "operator": "Ana",
+                "notes": "",
+                "san_vaccination": "1",
+                "san_vaccine_product": ["Vacuna Peso"],
+                "san_vaccine_dose": [dose],
+                "san_vaccine_lot": [""],
+                "san_vaccine_next_due": [""],
+            },
+        )
+
+    assert post_weight(-2, "2").status_code == 302
+    assert stock() == 8.0
+    backup = _backup(client)
+    weight_id = backup["pesajes"][0]["id"]
+
+    edited = client.post(
+        f"/pesos/{weight_id}/editar",
+        data={
+            "date": offset_iso(-2),
+            "kg": "182",
+            "operator": "Ana",
+            "notes": "",
+            "san_vaccination": "1",
+            "san_vaccine_product": ["Vacuna Peso"],
+            "san_vaccine_dose": ["3"],
+            "san_vaccine_lot": [""],
+            "san_vaccine_next_due": [""],
+        },
+    )
+    assert edited.status_code == 302
+    assert stock() == 7.0
+
+    deleted = client.post(f"/pesos/{weight_id}/eliminar")
+    assert deleted.status_code == 302
+    assert stock() == 10.0

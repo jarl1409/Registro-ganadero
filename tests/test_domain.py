@@ -11,24 +11,33 @@ from domain import (
     age_short,
     calculate_herd_weight_summary,
     calculate_reminders,
+    calculate_supply_consumption,
+    calculate_supply_stock,
     calculate_weight_gain,
     calculate_weight_metrics,
     describe_product_formula,
+    dose_in_supply_unit,
     format_date,
     format_date_long,
     format_date_medium,
     format_number,
+    format_number_input,
+    format_quantity,
     format_signed,
     normalize_search_text,
     parse_date,
+    parse_dose_ml,
     parse_kg,
-    parse_product_aliases,
     product_formula_payload,
     reminder_counts,
     resolve_product_name,
     suggest_dose_ml,
+    supply_status,
     validate_animal_form,
+    validate_manual_movement_form,
+    validate_presentation_form,
     validate_product_form,
+    validate_supply_form,
     validate_vaccination_form,
     validate_weight_form,
 )
@@ -300,7 +309,6 @@ def test_animal_search_score_ranks_closest_and_ignores_accents():
 def test_product_formulas_suggest_doses_with_integer_rounding():
     delcinfox = {
         "name": "Delcinfox",
-        "aliases": "Delcifox",
         "formula_type": "linear",
         "dose_ml": 1.0,
         "per_kg": 40.0,
@@ -309,7 +317,6 @@ def test_product_formulas_suggest_doses_with_integer_rounding():
     }
     imidocarb = {
         "name": "Imidocarb-LH",
-        "aliases": "Imidocarb, Imidocorb, Imidocor",
         "formula_type": "linear",
         "dose_ml": 2.5,
         "per_kg": 100.0,
@@ -318,7 +325,6 @@ def test_product_formulas_suggest_doses_with_integer_rounding():
     }
     oxitetraciclina = {
         "name": "Oxitetraciclina",
-        "aliases": "Oxitretraciclina",
         "formula_type": "options",
         "dose_ml": None,
         "per_kg": None,
@@ -351,33 +357,32 @@ def test_product_formulas_suggest_doses_with_integer_rounding():
     assert payload["type"] == "linear"
     assert payload["dose_ml"] == 2.5
     assert payload["per_kg"] == 100.0
-    assert "imidocor" in payload["keys"]
+    assert payload["keys"] == ["imidocarblh"]
 
 
-def test_product_aliases_resolve_and_free_text_is_preserved():
+def test_product_names_resolve_without_aliases_and_free_text_is_preserved():
     products = [
-        {"name": "Delcinfox", "aliases": "Delcifox"},
-        {"name": "Imidocarb-LH", "aliases": "Imidocarb, Imidocorb, Imidocor"},
-        {"name": "Oxitetraciclina", "aliases": "Oxitretraciclina"},
+        {"name": "Delcinfox"},
+        {"name": "Imidocarb-LH"},
+        {"name": "Oxitetraciclina"},
     ]
-    assert resolve_product_name("delcifox", products) == "Delcinfox"
-    assert resolve_product_name(" DELCIFOX ", products) == "Delcinfox"
-    assert resolve_product_name("imidocorb", products) == "Imidocarb-LH"
-    assert resolve_product_name("Imidocárb", products) == "Imidocarb-LH"
-    assert resolve_product_name("Oxitretraciclina", products) == "Oxitetraciclina"
+    assert resolve_product_name("delcinfox", products) == "Delcinfox"
+    assert resolve_product_name(" DELCINFOX ", products) == "Delcinfox"
+    assert resolve_product_name("imidocarb-lh", products) == "Imidocarb-LH"
+    assert resolve_product_name(" IMIDOCARB - LH ", products) == "Imidocarb-LH"
+    assert resolve_product_name("Oxitetraciclina", products) == "Oxitetraciclina"
+    # Los antiguos alias ya no se resuelven: el texto libre se guarda tal cual.
+    assert resolve_product_name("Delcifox", products) == "Delcifox"
+    assert resolve_product_name("Imidocorb", products) == "Imidocorb"
+    assert resolve_product_name("Oxitretraciclina", products) == "Oxitretraciclina"
     assert resolve_product_name("Ivermectina", products) == "Ivermectina"
     assert resolve_product_name("Vacunación", products) == "Vacunación"
-    assert parse_product_aliases(" Delcifox, delcifox; Imidocor\n") == [
-        "Delcifox",
-        "Imidocor",
-    ]
 
 
-def test_validate_product_form_covers_formula_types_and_aliases():
+def test_validate_product_form_covers_formula_types_without_aliases():
     data, errors = validate_product_form(
         {
             "name": "  Delcinfox ",
-            "aliases": "Delcifox, delcinfox, Delcifox",
             "formula_type": "linear",
             "dose_ml": "1",
             "per_kg": "40",
@@ -388,7 +393,7 @@ def test_validate_product_form_covers_formula_types_and_aliases():
     )
     assert errors == {}
     assert data["name"] == "Delcinfox"
-    assert data["aliases"] == "Delcifox"
+    assert "aliases" not in data
     assert data["dose_ml"] == 1.0
     assert data["per_kg"] == 40.0
     assert data["is_active"] is True
@@ -396,7 +401,6 @@ def test_validate_product_form_covers_formula_types_and_aliases():
     data, errors = validate_product_form(
         {
             "name": "Oxitetraciclina",
-            "aliases": "Oxitretraciclina",
             "formula_type": "options",
             "dose_ml": "",
             "per_kg": "",
@@ -502,3 +506,118 @@ def test_calculate_weight_gain_uses_first_and_last_weighing_dates():
     assert single["daily_gain_kg"] is None
 
     assert calculate_weight_gain(None, None, None, None) is None
+
+
+def test_supply_units_doses_and_stock_costs():
+    assert parse_dose_ml("5 ml") == 5.0
+    assert parse_dose_ml("2,5") == 2.5
+    assert parse_dose_ml("10 CC") == 10.0
+    assert parse_dose_ml("3 dosis") is None
+    assert parse_dose_ml("") is None
+    assert parse_dose_ml("0") is None
+
+    assert dose_in_supply_unit("5 ml", "ml") == 5.0
+    assert dose_in_supply_unit("5 ml", "L") == 0.005
+    assert dose_in_supply_unit("5 ml", "kg") is None
+
+    assert format_quantity(12.5) == "12,5"
+    assert format_quantity(10.0) == "10"
+    assert format_number_input(12.5) == "12.5"
+    assert format_number_input(10.0) == "10"
+    assert format_number_input(None) == ""
+
+    movements = [
+        {"kind": "apertura", "quantity": 10.0, "unit_cost": 100.0, "total_cost": 1000.0},
+        {"kind": "entrada", "quantity": 5.0, "unit_cost": 160.0, "total_cost": 800.0},
+        {"kind": "salida", "quantity": -4.0, "date": "2026-01-10"},
+        {"kind": "salida", "quantity": -2.0, "date": "2026-02-03"},
+        {"kind": "ajuste", "quantity": 1.0, "date": "2026-02-05"},
+    ]
+    snapshot = calculate_supply_stock(movements)
+    assert snapshot["stock"] == 10.0
+    assert snapshot["avg_cost"] == 120.0
+    assert snapshot["stock_value"] == 1200.0
+    assert calculate_supply_consumption(movements) == 6.0
+    assert calculate_supply_consumption(movements, "2026-02-01", "2026-02-28") == 2.0
+    assert calculate_supply_consumption(movements, "2026-03-01", "") == 0.0
+
+    # Sin entradas no hay costo promedio; una entrada por costo unitario se usa igual.
+    only_sale = calculate_supply_stock([{"kind": "salida", "quantity": -3.0}])
+    assert only_sale["stock"] == -3.0
+    assert only_sale["avg_cost"] is None
+    assert only_sale["stock_value"] is None
+    by_unit = calculate_supply_stock(
+        [{"kind": "entrada", "quantity": 4.0, "unit_cost": 25.0}]
+    )
+    assert by_unit["avg_cost"] == 25.0
+    assert by_unit["stock_value"] == 100.0
+
+    assert supply_status(0, 5) == "out"
+    assert supply_status(3, 5) == "low"
+    assert supply_status(5, 5) == "ok"
+    assert supply_status(8, 0) == "ok"
+
+
+def test_supply_form_validators():
+    data, errors = validate_supply_form(
+        {
+            "name": "  Sal mineral ",
+            "category": "Alimento",
+            "unit": "kg",
+            "min_stock": "12,5",
+            "product_id": "",
+            "notes": "Para el lote Norte",
+            "initial_quantity": "100",
+            "initial_unit_cost": "1.500",
+            "initial_date": "01/02/2026",
+        }
+    )
+    assert errors == {}
+    assert data["name"] == "Sal mineral"
+    assert data["category"] == "Alimento"
+    assert data["unit"] == "kg"
+    assert data["min_stock"] == 12.5
+    assert data["initial_quantity"] == 100.0
+    assert data["initial_unit_cost"] == 1500.0
+    assert data["initial_date"] == "2026-02-01"
+    assert data["product_id"] is None
+
+    _, errors = validate_supply_form(
+        {
+            "name": "",
+            "category": "Inventada",
+            "unit": "tonelada",
+            "min_stock": "abc",
+            "initial_quantity": "5",
+            "initial_unit_cost": "x",
+            "initial_date": "01/01/2999",
+        }
+    )
+    assert "name" in errors
+    assert "min_stock" in errors
+    assert "initial_unit_cost" in errors
+    assert "initial_date" in errors
+
+    data, errors = validate_presentation_form({"name": "Bulto 50 kg", "factor": "50"})
+    assert errors == {}
+    assert data["factor"] == 50.0
+    _, errors = validate_presentation_form({"name": "", "factor": "0"})
+    assert "name" in errors and "factor" in errors
+
+    data, errors = validate_manual_movement_form(
+        {"date": "01/02/2026", "quantity": "2,5", "notes": "Saneamiento"}
+    )
+    assert errors == {}
+    assert data["quantity"] == 2.5
+    assert data["date"] == "2026-02-01"
+
+    _, errors = validate_manual_movement_form(
+        {"date": "01/01/2999", "quantity": "0", "notes": ""}
+    )
+    assert "date" in errors and "quantity" in errors
+
+    data, errors = validate_manual_movement_form(
+        {"date": "01/02/2026", "notes": ""}, need_quantity=False
+    )
+    assert errors == {}
+    assert data["quantity"] is None

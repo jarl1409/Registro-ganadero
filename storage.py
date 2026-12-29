@@ -104,9 +104,8 @@ def read_photo(file_storage) -> Photo | None:
     return Photo(data=data, ext=PHOTO_TYPES[content_type], content_type=content_type)
 
 
-def save_photo(photo: Photo, animal_id: int) -> str:
-    """Guarda la foto y devuelve su URL pública (Blob) o local (/medios/...)."""
-    pathname = f"pesajes/{int(animal_id)}/{uuid.uuid4().hex}.{photo.ext}"
+def _save_photo_in(folder: str, owner_id: int, photo: Photo) -> str:
+    pathname = f"{folder}/{int(owner_id)}/{uuid.uuid4().hex}.{photo.ext}"
     if remote_enabled():
         return _blob_put(pathname, photo)
     if _is_vercel():
@@ -117,6 +116,16 @@ def save_photo(photo: Photo, animal_id: int) -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(photo.data)
     return LOCAL_URL_PREFIX + pathname
+
+
+def save_photo(photo: Photo, animal_id: int) -> str:
+    """Guarda la foto de un pesaje y devuelve su URL pública o local."""
+    return _save_photo_in("pesajes", animal_id, photo)
+
+
+def save_purchase_photo(photo: Photo, purchase_id: int) -> str:
+    """Guarda la foto de la factura de una compra."""
+    return _save_photo_in("compras", purchase_id, photo)
 
 
 def delete_photo(url: str | None) -> None:

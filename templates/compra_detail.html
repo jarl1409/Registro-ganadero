@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Compra {{ purchase.date|fecha }} · Insumos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('compras') }}">{{ icon('arrow-left', 16) }} Compras</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ purchase.date|fecha }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Factura de compra</p>
+    <h1>{{ purchase.supplier or 'Compra sin proveedor' }}</h1>
+    <p class="lede">
+      {{ purchase.date|fecha }}{% if purchase.invoice_number %} · Factura {{ purchase.invoice_number }}{% endif %}
+      {% if purchase.notes %}<br>{{ purchase.notes }}{% endif %}
+    </p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--ghost" href="{{ url_for('purchase_edit', purchase_id=purchase.id) }}">{{ icon('pencil', 18) }} Editar</a>
+    <form method="post" action="{{ url_for('purchase_delete', purchase_id=purchase.id) }}" data-confirm="¿Eliminar esta compra? Se revertirá el stock y se recalcularán los costos.">
+      <button class="btn btn--danger btn--small" type="submit">{{ icon('trash', 16) }} Eliminar</button>
+    </form>
+  </div>
+</section>
+
+<section class="stats-grid purchase-stats" aria-label="Resumen de la compra">
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Total de la factura</span>
+      <span class="stat-card__icon stat-card__icon--aqua">{{ icon('tag', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ purchase.total|num(2) }}</p>
+    <p class="stat-card__foot">Registrado en la factura</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Suma de líneas</span>
+      <span class="stat-card__icon stat-card__icon--lagoon">{{ icon('list', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ computed_total|num(2) }}</p>
+    <p class="stat-card__foot">
+      {% if purchase.total and (purchase.total - computed_total)|abs > 0.009 %}
+        Diferencia: {{ (purchase.total - computed_total)|num(2) }}
+      {% else %}
+        Coincide con el total
+      {% endif %}
+    </p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Líneas</span>
+      <span class="stat-card__icon stat-card__icon--amber">{{ icon('database', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ items|length }}</p>
+    <p class="stat-card__foot">Insumos incluidos en la compra</p>
+  </article>
+</section>
+
+<section class="card" aria-labelledby="titulo-lineas">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Detalle</p>
+      <h2 id="titulo-lineas">Líneas de la compra</h2>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="table records-table">
+      <thead>
+        <tr>
+          <th scope="col">Insumo</th>
+          <th scope="col">Presentación</th>
+          <th scope="col">Cantidad</th>
+          <th scope="col">Equivale a</th>
+          <th scope="col">Costo unitario</th>
+          <th scope="col">Subtotal</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td><a href="{{ url_for('insumo_detail', supply_id=item.supply_id) }}">{{ item.supply_name }}</a></td>
+          <td>{{ item.presentation_name or 'Unidad base' }}{% if item.presentation_name %} <small class="muted">(× {{ item.unit_factor|num(2) }})</small>{% endif %}</td>
+          <td>{{ item.quantity|num(2) }}</td>
+          <td>{{ item.base_quantity|num(2) }} {{ item.supply_unit }}</td>
+          <td>{{ item.unit_cost|num(2) }}</td>
+          <td>{{ item.line_cost|num(2) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th colspan="5" scope="row">Total de las líneas</th>
+          <td><strong>{{ computed_total|num(2) }}</strong></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>
+
+{% if purchase.photo_url %}
+<section class="card" aria-labelledby="titulo-foto">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Soporte</p>
+      <h2 id="titulo-foto">Foto de la factura</h2>
+    </div>
+  </div>
+  <a class="invoice-photo" href="{{ purchase.photo_url }}" target="_blank" rel="noopener">
+    <img src="{{ purchase.photo_url }}" alt="Foto de la factura del {{ purchase.date|fecha }}" loading="lazy">
+  </a>
+</section>
+{% endif %}
+{% endblock %}

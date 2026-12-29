@@ -31,6 +31,7 @@
         <a class="nav__link{% if active == 'dashboard' %} is-active{% endif %}" href="{{ url_for('dashboard') }}"{% if active == 'dashboard' %} aria-current="page"{% endif %}>Panel</a>
         <a class="nav__link{% if active == 'animals' %} is-active{% endif %}" href="{{ url_for('animals_list') }}"{% if active == 'animals' %} aria-current="page"{% endif %}>Animales</a>
         <a class="nav__link{% if active == 'productos' %} is-active{% endif %}" href="{{ url_for('products') }}"{% if active == 'productos' %} aria-current="page"{% endif %}>Productos</a>
+        <a class="nav__link{% if active == 'insumos' %} is-active{% endif %}" href="{{ url_for('insumos') }}"{% if active == 'insumos' %} aria-current="page"{% endif %}>Insumos</a>
         <a class="nav__link{% if active == 'datos' %} is-active{% endif %}" href="{{ url_for('datos') }}"{% if active == 'datos' %} aria-current="page"{% endif %}>Datos</a>
       </nav>
 

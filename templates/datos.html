@@ -21,11 +21,13 @@
         <h2>Respaldo JSON</h2>
       </div>
     </div>
-    <p class="data-card__text">Incluye todos los animales (también los eliminados del listado), sus pesajes y sus vacunaciones, con fechas y marcas de tiempo originales. Las fotos no van dentro del archivo: cada pesaje guarda el enlace a su imagen.</p>
+    <p class="data-card__text">Incluye todos los animales (también los eliminados del listado), sus pesajes y sus vacunaciones, además de insumos, compras y movimientos de inventario, con fechas y marcas de tiempo originales. Las fotos no van dentro del archivo: cada pesaje y factura guarda el enlace a su imagen.</p>
     <div class="data-card__summary">
       <span><strong>{{ counts.animals }}</strong> animales</span>
       <span><strong>{{ counts.weights }}</strong> pesajes</span>
       <span><strong>{{ counts.vaccinations }}</strong> vacunaciones</span>
+      {% if counts.supplies %}<span><strong>{{ counts.supplies }}</strong> insumos</span>{% endif %}
+      {% if counts.purchases %}<span><strong>{{ counts.purchases }}</strong> compras</span>{% endif %}
       {% if counts.photos %}<span><strong>{{ counts.photos }}</strong> fotos</span>{% endif %}
       {% if counts.archived %}<span><strong>{{ counts.archived }}</strong> archivados</span>{% endif %}
     </div>
@@ -102,7 +104,7 @@
       </div>
       <div>
         <dt>Registros activos</dt>
-        <dd>{{ counts.animals }} animales · {{ counts.weights }} pesajes · {{ counts.vaccinations }} vacunaciones</dd>
+        <dd>{{ counts.animals }} animales · {{ counts.weights }} pesajes · {{ counts.vaccinations }} vacunaciones{% if counts.supplies %} · {{ counts.supplies }} insumos · {{ counts.purchases }} compras{% endif %}</dd>
       </div>
       <div>
         <dt>Estado del servicio</dt>

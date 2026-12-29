@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Editar compra' if mode == 'edit' else 'Nueva compra' }}{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  {% if mode == 'edit' and purchase %}
+  <a href="{{ url_for('purchase_detail', purchase_id=purchase.id) }}">{{ icon('arrow-left', 16) }} Compra del {{ purchase.date|fecha }}</a>
+  {% else %}
+  <a href="{{ url_for('compras') }}">{{ icon('arrow-left', 16) }} Compras</a>
+  {% endif %}
+  <span aria-hidden="true">/</span>
+  <span>{{ 'Editar compra' if mode == 'edit' else 'Nueva compra' }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Factura e inventario</p>
+    <h1>{{ 'Editar compra' if mode == 'edit' else 'Nueva compra' }}</h1>
+    <p class="lede">Cada línea suma stock en la unidad base del insumo y actualiza su costo promedio ponderado. Puedes crear insumos nuevos directamente aquí.</p>
+  </div>
+</section>
+
+<div id="catalogo-insumos" data-supply-catalog="{{ supply_catalog_json|tojson|forceescape }}" hidden></div>
+
+<form class="card form-card form-card--wide purchase-form" method="post"
+      action="{{ url_for('purchase_edit', purchase_id=purchase.id) if mode == 'edit' and purchase else url_for('purchase_new') }}"
+      enctype="multipart/form-data" data-purchase-form novalidate>
+  {% if errors %}
+  <div class="form-alert" role="alert">{{ icon('alert', 18) }} {% if errors.get('_form') %}{{ errors.get('_form') }}{% else %}Revisa los campos marcados antes de guardar.{% endif %}</div>
+  {% endif %}
+
+  <h2 class="form-section-title">Datos de la factura</h2>
+  <div class="form-grid">
+    <div class="field">
+      <label for="compra-date">Fecha <span class="req" aria-hidden="true">*</span></label>
+      <input id="compra-date" name="date" type="date" required value="{{ form.date|fecha_iso }}" max="{{ today_iso }}"
+             class="{% if errors.get('date') %}is-invalid{% endif %}">
+      {% if errors.get('date') %}<p class="field-error">{{ errors.get('date') }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="compra-supplier">Proveedor <span class="field-optional">opcional</span></label>
+      <input id="compra-supplier" name="supplier" type="text" maxlength="120" value="{{ form.supplier }}" autocomplete="off" placeholder="Ej.: Agropecuaria La Vega">
+    </div>
+  </div>
+  <div class="form-grid">
+    <div class="field">
+      <label for="compra-invoice">Número de factura <span class="field-optional">opcional</span></label>
+      <input id="compra-invoice" name="invoice_number" type="text" maxlength="60" value="{{ form.invoice_number }}" autocomplete="off" placeholder="Ej.: 000123">
+    </div>
+    <div class="field">
+      <label for="compra-total">Total de la factura <span class="field-optional">opcional</span></label>
+      <input id="compra-total" name="total" type="text" inputmode="decimal" value="{{ form.total }}" placeholder="Se calcula con las líneas si lo dejas vacío"
+             class="{% if errors.get('total') %}is-invalid{% endif %}" data-purchase-total>
+      {% if errors.get('total') %}<p class="field-error">{{ errors.get('total') }}</p>{% endif %}
+      <p class="field-help" data-total-hint>Si escribes un total distinto a la suma de las líneas, se avisará antes de guardar.</p>
+    </div>
+  </div>
+
+  <h2 class="form-section-title">Insumos comprados</h2>
+  <div class="purchase-lines" data-purchase-lines>
+    {% for line in lines %}
+    {% set idx = loop.index0 %}
+    <div class="purchase-line" data-line>
+      <div class="purchase-line__grid">
+        <div class="field purchase-line__supply">
+          <label for="line-supply-{{ idx }}">Insumo <span class="req" aria-hidden="true">*</span></label>
+          <select id="line-supply-{{ idx }}" name="line_supply_id" data-line-supply
+                  class="{% if errors.get('line_' ~ idx ~ '_supply_id') %}is-invalid{% endif %}">
+            <option value="">Elige un insumo…</option>
+            {% for item in supply_catalog %}
+            <option value="{{ item.id }}"{% if line.supply_id|string == item.id|string and not line.is_new %} selected{% endif %}>{{ item.name }} ({{ item.unit }})</option>
+            {% endfor %}
+            <option value="__new__"{% if line.is_new %} selected{% endif %}>+ Insumo nuevo…</option>
+          </select>
+          {% if errors.get('line_' ~ idx ~ '_supply_id') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_supply_id') }}</p>{% endif %}
+        </div>
+
+        <div class="field purchase-line__presentation" data-line-presentation-wrap{% if line.is_new %} hidden{% endif %}>
+          <label for="line-presentation-{{ idx }}">Presentación</label>
+          <select id="line-presentation-{{ idx }}" name="line_presentation_id" data-line-presentation
+                  class="{% if errors.get('line_' ~ idx ~ '_presentation_id') %}is-invalid{% endif %}">
+            <option value="">Unidad base (× 1)</option>
+            {% for item in supply_catalog %}
+              {% if line.supply_id|string == item.id|string and not line.is_new %}
+                {% for presentation in item.presentations %}
+                <option value="{{ presentation.id }}"{% if line.presentation_id|string == presentation.id|string %} selected{% endif %}>{{ presentation.name }} (× {{ presentation.factor }} {{ item.unit }})</option>
+                {% endfor %}
+              {% endif %}
+            {% endfor %}
+          </select>
+          {% if errors.get('line_' ~ idx ~ '_presentation_id') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_presentation_id') }}</p>{% endif %}
+        </div>
+
+        <div class="field purchase-line__new" data-line-new{% if not line.is_new %} hidden{% endif %}>
+          <label for="line-new-name-{{ idx }}">Nombre del insumo nuevo <span class="req" aria-hidden="true">*</span></label>
+          <input id="line-new-name-{{ idx }}" name="line_new_name" type="text" maxlength="120" value="{{ line.new_name }}" autocomplete="off" placeholder="Ej.: Sal mineral 80"
+                 class="{% if errors.get('line_' ~ idx ~ '_new_name') %}is-invalid{% endif %}">
+          {% if errors.get('line_' ~ idx ~ '_new_name') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_new_name') }}</p>{% endif %}
+        </div>
+
+        <div class="field purchase-line__new" data-line-new{% if not line.is_new %} hidden{% endif %}>
+          <label for="line-new-category-{{ idx }}">Categoría</label>
+          <select id="line-new-category-{{ idx }}" name="line_new_category" data-line-new-category>
+            {% for category in ['Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro'] %}
+            <option value="{{ category }}"{% if line.new_category == category %} selected{% endif %}>{{ category }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field purchase-line__new" data-line-new{% if not line.is_new %} hidden{% endif %}>
+          <label for="line-new-unit-{{ idx }}">Unidad base</label>
+          <select id="line-new-unit-{{ idx }}" name="line_new_unit" data-line-new-unit>
+            {% for unit in ['kg', 'g', 'L', 'ml', 'unidad', 'dosis'] %}
+            <option value="{{ unit }}"{% if line.new_unit == unit %} selected{% endif %}>{{ unit }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field purchase-line__qty">
+          <label for="line-qty-{{ idx }}">Cantidad <span class="req" aria-hidden="true">*</span></label>
+          <input id="line-qty-{{ idx }}" name="line_quantity" type="number" inputmode="decimal" step="0.01" min="0" required
+                 value="{{ line.quantity_raw }}" placeholder="Ej.: 2" data-line-quantity
+                 class="{% if errors.get('line_' ~ idx ~ '_quantity') %}is-invalid{% endif %}">
+          {% if errors.get('line_' ~ idx ~ '_quantity') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_quantity') }}</p>{% endif %}
+        </div>
+
+        <div class="field purchase-line__cost">
+          <label for="line-cost-{{ idx }}">Costo unitario <span class="req" aria-hidden="true">*</span></label>
+          <input id="line-cost-{{ idx }}" name="line_unit_cost" type="number" inputmode="decimal" step="0.01" min="0" required
+                 value="{{ line.unit_cost_raw }}" placeholder="Ej.: 45000" data-line-cost
+                 class="{% if errors.get('line_' ~ idx ~ '_unit_cost') %}is-invalid{% endif %}">
+          {% if errors.get('line_' ~ idx ~ '_unit_cost') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_unit_cost') }}</p>{% endif %}
+          <p class="field-help" data-line-base></p>
+        </div>
+
+        <div class="purchase-line__subtotal">
+          <span class="purchase-line__subtotal-label">Subtotal</span>
+          <strong data-line-subtotal>0,00</strong>
+          <button class="icon-btn" type="button" data-remove-line aria-label="Quitar línea">{{ icon('trash', 16) }}</button>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="purchase-lines__footer">
+    <button class="btn btn--soft btn--small" type="button" data-add-line>{{ icon('plus', 16) }} Agregar línea</button>
+    <p class="purchase-lines__sum">Suma de líneas: <strong data-lines-sum>0,00</strong></p>
+  </div>
+
+  <div class="field">
+    <label for="compra-photo">Foto de la factura <span class="field-optional">opcional</span></label>
+    <input id="compra-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"
+           class="photo-input{% if errors.photo %} is-invalid{% endif %}" data-photo-input
+           {% if errors.photo %}aria-invalid="true" aria-describedby="compra-photo-error"{% endif %}>
+    <div class="photo-picker">
+      <button class="btn btn--ghost btn--small" type="button" data-photo-camera>{{ icon('camera', 16) }} Tomar foto</button>
+      <button class="btn btn--ghost btn--small" type="button" data-photo-gallery>{{ icon('photo', 16) }} Galería</button>
+    </div>
+    <span class="photo-picker__status" data-photo-status aria-live="polite"></span>
+    <div class="photo-preview" data-photo-preview-wrap {% if not form.photo_url %}hidden{% endif %}>
+      <img {% if form.photo_url %}src="{{ form.photo_url }}"{% endif %} alt="Foto de la factura" data-photo-preview>
+    </div>
+    {% if errors.photo %}<p class="field-error" id="compra-photo-error">{{ errors.photo }}</p>{% endif %}
+    {% if form.photo_url %}
+    <label class="check-line" for="compra-remove-photo">
+      <input id="compra-remove-photo" type="checkbox" name="remove_photo" value="1" data-photo-remove>
+      <span>Quitar la foto actual (si no subes una nueva)</span>
+    </label>
+    {% endif %}
+    <p class="field-help">La foto se reduce en tu teléfono a máx. 1280 px y ~250 KB antes de subirla.</p>
+  </div>
+
+  <div class="field">
+    <label for="compra-notes">Notas <span class="field-optional">opcional</span></label>
+    <textarea id="compra-notes" name="notes" rows="3" maxlength="500">{{ form.notes }}</textarea>
+  </div>
+
+  <div class="form-actions">
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar compra' }}</button>
+    <a class="btn btn--ghost" href="{{ url_for('purchase_detail', purchase_id=purchase.id) if mode == 'edit' and purchase else url_for('compras') }}">Cancelar</a>
+  </div>
+</form>
+
+<template id="purchase-line-template">
+  <div class="purchase-line" data-line>
+    <div class="purchase-line__grid">
+      <div class="field purchase-line__supply">
+        <label>Insumo <span class="req" aria-hidden="true">*</span></label>
+        <select name="line_supply_id" data-line-supply>
+          <option value="">Elige un insumo…</option>
+          {% for item in supply_catalog %}
+          <option value="{{ item.id }}">{{ item.name }} ({{ item.unit }})</option>
+          {% endfor %}
+          <option value="__new__">+ Insumo nuevo…</option>
+        </select>
+      </div>
+      <div class="field purchase-line__presentation" data-line-presentation-wrap>
+        <label>Presentación</label>
+        <select name="line_presentation_id" data-line-presentation>
+          <option value="">Unidad base (× 1)</option>
+        </select>
+      </div>
+      <div class="field purchase-line__new" data-line-new hidden>
+        <label>Nombre del insumo nuevo <span class="req" aria-hidden="true">*</span></label>
+        <input name="line_new_name" type="text" maxlength="120" autocomplete="off" placeholder="Ej.: Sal mineral 80">
+      </div>
+      <div class="field purchase-line__new" data-line-new hidden>
+        <label>Categoría</label>
+        <select name="line_new_category" data-line-new-category>
+          {% for category in ['Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro'] %}
+          <option value="{{ category }}">{{ category }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field purchase-line__new" data-line-new hidden>
+        <label>Unidad base</label>
+        <select name="line_new_unit" data-line-new-unit>
+          {% for unit in ['kg', 'g', 'L', 'ml', 'unidad', 'dosis'] %}
+          <option value="{{ unit }}">{{ unit }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field purchase-line__qty">
+        <label>Cantidad <span class="req" aria-hidden="true">*</span></label>
+        <input name="line_quantity" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="Ej.: 2" data-line-quantity>
+      </div>
+      <div class="field purchase-line__cost">
+        <label>Costo unitario <span class="req" aria-hidden="true">*</span></label>
+        <input name="line_unit_cost" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="Ej.: 45000" data-line-cost>
+        <p class="field-help" data-line-base></p>
+      </div>
+      <div class="purchase-line__subtotal">
+        <span class="purchase-line__subtotal-label">Subtotal</span>
+        <strong data-line-subtotal>0,00</strong>
+        <button class="icon-btn" type="button" data-remove-line aria-label="Quitar línea">{{ icon('trash', 16) }}</button>
+      </div>
+    </div>
+  </div>
+</template>
+{% endblock %}

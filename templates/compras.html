@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Compras de insumos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('insumos') }}">{{ icon('arrow-left', 16) }} Insumos</a>
+  <span aria-hidden="true">/</span>
+  <span>Compras</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Facturas e inventario</p>
+    <h1>Compras de insumos</h1>
+    <p class="lede">Cada factura suma stock y actualiza el costo promedio ponderado de sus líneas.</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--primary" href="{{ url_for('purchase_new') }}">{{ icon('plus', 18) }} Nueva compra</a>
+  </div>
+</section>
+
+<div class="card card--flush list-card">
+  {% if purchases %}
+  <div class="table-wrap">
+    <table class="table records-table">
+      <thead>
+        <tr>
+          <th scope="col">Fecha</th>
+          <th scope="col">Proveedor</th>
+          <th scope="col">Factura</th>
+          <th scope="col">Líneas</th>
+          <th scope="col">Total</th>
+          <th scope="col">Foto</th>
+          <th scope="col"><span class="sr-only">Acciones</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in purchases %}
+        <tr>
+          <td><a href="{{ url_for('purchase_detail', purchase_id=p.id) }}">{{ p.date|fecha }}</a></td>
+          <td>{{ p.supplier or '—' }}</td>
+          <td>{{ p.invoice_number or '—' }}</td>
+          <td>{{ p.item_count }}</td>
+          <td>{{ p.total|num(2) }}</td>
+          <td>{% if p.photo_url %}<span class="chip chip--later">Con foto</span>{% else %}—{% endif %}</td>
+          <td class="table-actions">
+            <a class="icon-btn" href="{{ url_for('purchase_detail', purchase_id=p.id) }}" aria-label="Ver compra">{{ icon('arrow-right', 16) }}</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact">
+    <h3>Aún no hay compras registradas</h3>
+    <p>Registra una factura con foto para sumar stock y conocer el costo promedio de cada insumo.</p>
+    <a class="btn btn--primary" href="{{ url_for('purchase_new') }}">{{ icon('plus', 18) }} Registrar mi primera compra</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

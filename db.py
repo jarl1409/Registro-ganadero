@@ -123,6 +123,89 @@ CREATE TABLE IF NOT EXISTS products (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS supplies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    category TEXT NOT NULL DEFAULT 'Medicina'
+        CHECK (category IN ('Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro')),
+    unit TEXT NOT NULL DEFAULT 'ml'
+        CHECK (unit IN ('kg', 'g', 'L', 'ml', 'unidad', 'dosis')),
+    min_stock REAL NOT NULL DEFAULT 0,
+    product_id INTEGER UNIQUE REFERENCES products(id) ON DELETE SET NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS supply_presentations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    supply_id INTEGER NOT NULL REFERENCES supplies(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    factor REAL NOT NULL CHECK (factor > 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_supply_presentations_supply
+    ON supply_presentations (supply_id);
+
+CREATE TABLE IF NOT EXISTS purchases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL,
+    supplier TEXT NOT NULL DEFAULT '',
+    invoice_number TEXT NOT NULL DEFAULT '',
+    total REAL NOT NULL DEFAULT 0,
+    photo_url TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_purchases_date ON purchases (date DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS purchase_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    purchase_id INTEGER NOT NULL REFERENCES purchases(id) ON DELETE CASCADE,
+    supply_id INTEGER NOT NULL REFERENCES supplies(id) ON DELETE RESTRICT,
+    presentation_id INTEGER REFERENCES supply_presentations(id) ON DELETE SET NULL,
+    presentation_name TEXT NOT NULL DEFAULT '',
+    quantity REAL NOT NULL CHECK (quantity > 0),
+    unit_factor REAL NOT NULL CHECK (unit_factor > 0),
+    base_quantity REAL NOT NULL CHECK (base_quantity > 0),
+    unit_cost REAL NOT NULL DEFAULT 0,
+    line_cost REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_purchase_items_purchase
+    ON purchase_items (purchase_id);
+
+CREATE TABLE IF NOT EXISTS supply_movements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    supply_id INTEGER NOT NULL REFERENCES supplies(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('apertura', 'entrada', 'salida', 'ajuste')),
+    quantity REAL NOT NULL,
+    unit_cost REAL,
+    total_cost REAL,
+    purchase_id INTEGER REFERENCES purchases(id) ON DELETE CASCADE,
+    purchase_item_id INTEGER REFERENCES purchase_items(id) ON DELETE CASCADE,
+    source_type TEXT NOT NULL DEFAULT 'manual'
+        CHECK (source_type IN ('manual', 'compra', 'vacunacion', 'apertura')),
+    source_id INTEGER,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_supply_movements_supply_date
+    ON supply_movements (supply_id, date DESC, id DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_supply_movements_vaccination
+    ON supply_movements (source_type, source_id)
+    WHERE source_type = 'vacunacion';
 """
 
 
@@ -247,7 +330,7 @@ def _ensure_vaccination_weight_id_column(connection) -> None:
 DEFAULT_PRODUCTS = (
     {
         "name": "Delcinfox",
-        "aliases": "Delcifox",
+        "aliases": "",
         "formula_type": "linear",
         "dose_ml": 1.0,
         "per_kg": 40.0,
@@ -256,7 +339,7 @@ DEFAULT_PRODUCTS = (
     },
     {
         "name": "Imidocarb-LH",
-        "aliases": "Imidocarb, Imidocorb, Imidocor",
+        "aliases": "",
         "formula_type": "linear",
         "dose_ml": 2.5,
         "per_kg": 100.0,
@@ -265,7 +348,7 @@ DEFAULT_PRODUCTS = (
     },
     {
         "name": "Oxitetraciclina",
-        "aliases": "Oxitretraciclina",
+        "aliases": "",
         "formula_type": "options",
         "dose_ml": None,
         "per_kg": None,

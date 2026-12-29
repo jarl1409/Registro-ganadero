@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Insumos{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Inventario y consumo</p>
+    <h1>Insumos</h1>
+    <p class="lede">Stock, compras, costos y consumo de medicinas, alimentos, materiales y herramientas.</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--ghost" href="{{ url_for('compras') }}">{{ icon('list', 18) }} Compras</a>
+    <a class="btn btn--primary" href="{{ url_for('purchase_new') }}">{{ icon('plus', 18) }} Nueva compra</a>
+    <a class="btn btn--ghost" href="{{ url_for('insumo_new') }}">{{ icon('plus', 18) }} Nuevo insumo</a>
+  </div>
+</section>
+
+{% set low_count = supplies|selectattr('snapshot.status', 'equalto', 'low')|list|length + supplies|selectattr('snapshot.status', 'equalto', 'out')|list|length %}
+{% if low_count %}
+<div class="notice notice--error insumos-alert" role="status">
+  <span class="notice__icon" aria-hidden="true">!</span>
+  <p>{{ low_count }} insumo{{ 's' if low_count != 1 }} en o bajo el stock mínimo. Revisa la lista y registra una compra.</p>
+</div>
+{% endif %}
+
+{% if unlinked_products %}
+<section class="card unlinked-card" aria-labelledby="titulo-productos-sin-insumo">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Catálogo de productos</p>
+      <h2 id="titulo-productos-sin-insumo">Productos sin insumo vinculado</h2>
+      <p class="card-sub">Crea el insumo para controlar su stock y descontar automáticamente las dosis de las vacunaciones.</p>
+    </div>
+  </div>
+  <ul class="unlinked-list">
+    {% for product in unlinked_products %}
+    <li>
+      <span><strong>{{ product.name }}</strong> <small class="muted">{{ product.description }}</small></span>
+      <a class="btn btn--small btn--soft" href="{{ url_for('insumo_new', producto=product.id) }}">{{ icon('plus', 15) }} Crear insumo</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<div class="card card--flush list-card">
+  <div class="list-toolbar">
+    <div class="filter-tabs" role="navigation" aria-label="Filtrar por categoría">
+      <a class="filter-tab{% if not categoria %} is-active{% endif %}"
+         href="{{ url_for('insumos', q=q) if q else url_for('insumos') }}"
+         {% if not categoria %}aria-current="page"{% endif %}>Todas</a>
+      {% for name in categories %}
+      <a class="filter-tab{% if categoria == name %} is-active{% endif %}"
+         href="{{ url_for('insumos', categoria=name, q=q) if q else url_for('insumos', categoria=name) }}"
+         {% if categoria == name %}aria-current="page"{% endif %}>{{ name }}</a>
+      {% endfor %}
+    </div>
+
+    <form class="search" method="get" action="{{ url_for('insumos') }}" role="search">
+      {% if categoria %}<input type="hidden" name="categoria" value="{{ categoria }}">{% endif %}
+      <label class="sr-only" for="buscar-insumo">Buscar insumo</label>
+      <span class="search__icon" aria-hidden="true">{{ icon('search', 18) }}</span>
+      <input class="search__input" id="buscar-insumo" type="search" name="q" value="{{ q }}" placeholder="Buscar insumo…" maxlength="100" autocomplete="off">
+      <button class="btn btn--small btn--soft" type="submit">Buscar</button>
+    </form>
+  </div>
+
+  {% if supplies %}
+  <div class="insumos-grid">
+    {% for supply in supplies %}
+    {% set snap = supply.snapshot %}
+    <article class="supply-card" id="insumo-{{ supply.id }}">
+      <div class="supply-card__head">
+        <div>
+          <p class="eyebrow">{{ supply.category }}</p>
+          <h2><a href="{{ url_for('insumo_detail', supply_id=supply.id) }}">{{ supply.name }}</a></h2>
+        </div>
+        {% if snap.status == 'out' %}
+        <span class="chip chip--overdue">Agotado</span>
+        {% elif snap.status == 'low' %}
+        <span class="chip chip--soon">Stock bajo</span>
+        {% else %}
+        <span class="chip chip--neutral">Stock OK</span>
+        {% endif %}
+      </div>
+      <dl class="supply-card__stats">
+        <div>
+          <dt>Stock actual</dt>
+          <dd class="{% if snap.status == 'out' %}text-down{% endif %}">{{ snap.stock|num(2) }} <small>{{ supply.unit }}</small></dd>
+        </div>
+        <div>
+          <dt>Stock mínimo</dt>
+          <dd>{{ supply.min_stock|num(2) }} <small>{{ supply.unit }}</small></dd>
+        </div>
+        <div>
+          <dt>Costo promedio</dt>
+          <dd>{% if snap.avg_cost is not none %}{{ snap.avg_cost|num(2) }} <small>/{{ supply.unit }}</small>{% else %}—{% endif %}</dd>
+        </div>
+        <div>
+          <dt>Valor del stock</dt>
+          <dd>{% if snap.stock_value is not none %}{{ snap.stock_value|num(2) }}{% else %}—{% endif %}</dd>
+        </div>
+      </dl>
+      <p class="supply-card__meta">
+        {% if supply.product_name %}<span>Producto: {{ supply.product_name }}</span>{% endif %}
+        <span>{{ snap.movements_count }} movimiento{{ 's' if snap.movements_count != 1 }}</span>
+      </p>
+      <div class="supply-card__actions">
+        <a class="btn btn--small btn--primary" href="{{ url_for('insumo_detail', supply_id=supply.id) }}">Ver ficha y movimientos</a>
+        <a class="btn btn--small btn--ghost" href="{{ url_for('insumo_edit', supply_id=supply.id) }}">{{ icon('pencil', 15) }} Editar</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty empty--compact">
+    <h3>{% if q or categoria %}No hay insumos con ese filtro{% else %}Aún no hay insumos{% endif %}</h3>
+    <p>{% if q or categoria %}Prueba con otra búsqueda o categoría.{% else %}Crea un insumo o vincula un producto del catálogo para empezar a controlar stock y consumo.{% endif %}</p>
+  </div>
+  {% endif %}
+</div>
+
+{% if recent_purchases %}
+<section class="card recent-purchases" aria-labelledby="titulo-compras-recientes">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Facturas</p>
+      <h2 id="titulo-compras-recientes">Compras recientes</h2>
+    </div>
+    <a class="btn btn--small btn--ghost" href="{{ url_for('compras') }}">Ver todas</a>
+  </div>
+  <ul class="purchase-list">
+    {% for purchase in recent_purchases %}
+    <li>
+      <a href="{{ url_for('purchase_detail', purchase_id=purchase.id) }}">
+        <span>
+          <strong>{{ purchase.date|fecha }}</strong>
+          <small>{{ purchase.supplier or 'Sin proveedor' }}{% if purchase.invoice_number %} · Factura {{ purchase.invoice_number }}{% endif %}</small>
+        </span>
+        <span class="purchase-list__meta">
+          {{ purchase.item_count }} línea{{ 's' if purchase.item_count != 1 }} · {{ purchase.total|num(2) }}
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}
