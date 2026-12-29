@@ -29,7 +29,7 @@
 </section>
 
 <div class="form-layout">
-  <form class="card form-card form-card--wide" method="post"
+  <form class="card form-card form-card--wide supply-form" method="post"
         action="{{ url_for('insumo_edit', supply_id=supply.id) if mode == 'edit' else url_for('insumo_new') }}">
     {% if errors %}
     <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados antes de guardar.</div>

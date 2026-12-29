@@ -68,7 +68,7 @@
     </div>
   </div>
   <div class="table-wrap">
-    <table class="table records-table">
+    <table class="table records-table responsive-table purchase-items-table">
       <thead>
         <tr>
           <th scope="col">Insumo</th>
@@ -82,12 +82,12 @@
       <tbody>
         {% for item in items %}
         <tr>
-          <td><a href="{{ url_for('insumo_detail', supply_id=item.supply_id) }}">{{ item.supply_name }}</a></td>
-          <td>{{ item.presentation_name or 'Unidad base' }}{% if item.presentation_name %} <small class="muted">(× {{ item.unit_factor|num(2) }})</small>{% endif %}</td>
-          <td>{{ item.quantity|num(2) }}</td>
-          <td>{{ item.base_quantity|num(2) }} {{ item.supply_unit }}</td>
-          <td>{{ item.unit_cost|num(2) }}</td>
-          <td>{{ item.line_cost|num(2) }}</td>
+          <td data-label="Insumo"><a href="{{ url_for('insumo_detail', supply_id=item.supply_id) }}">{{ item.supply_name }}</a></td>
+          <td data-label="Presentación">{{ item.presentation_name or 'Unidad base' }}{% if item.presentation_name %} <small class="muted">(× {{ item.unit_factor|num(2) }})</small>{% endif %}</td>
+          <td data-label="Cantidad">{{ item.quantity|num(2) }}</td>
+          <td data-label="Equivale a">{{ item.base_quantity|num(2) }} {{ item.supply_unit }}</td>
+          <td data-label="Costo unitario">{{ item.unit_cost|num(2) }}</td>
+          <td data-label="Subtotal">{{ item.line_cost|num(2) }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -99,6 +99,7 @@
       </tfoot>
     </table>
   </div>
+  <p class="purchase-lines-total">Total de las líneas: <strong>{{ computed_total|num(2) }}</strong></p>
 </section>
 
 {% if purchase.photo_url %}
