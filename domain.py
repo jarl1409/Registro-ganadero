@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from datetime import date, datetime, timezone
 
 SEXOS = ("Macho", "Hembra")
@@ -406,6 +407,67 @@ def clean_block(value: object, max_len: int = 1000) -> str:
     """Campo de varias líneas: conserva saltos y limita longitud."""
     text = _text(value).replace("\r\n", "\n").replace("\r", "\n").strip()
     return text[:max_len]
+
+
+_SEARCH_SPLIT_RE = re.compile(r"[\s\-_/]+")
+
+
+def normalize_search_text(value: object) -> str:
+    """Texto de búsqueda: minúsculas, sin tildes y con espacios simples."""
+    text = unicodedata.normalize("NFKD", _text(value))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def _is_subsequence(needle: str, haystack: str) -> bool:
+    position = 0
+    for char in haystack:
+        if position < len(needle) and char == needle[position]:
+            position += 1
+    return position == len(needle)
+
+
+def _field_search_score(field: str, token: str) -> int:
+    if not field or not token:
+        return 0
+    if field == token:
+        return 100
+    ratio = len(token) / max(len(field), 1)
+    if field.startswith(token):
+        return 82 + int(15 * ratio)
+    words = [word for word in _SEARCH_SPLIT_RE.split(field) if word]
+    if any(word.startswith(token) for word in words):
+        return 68 + int(10 * ratio)
+    if token in field:
+        return 52
+    if len(token) >= 2 and _is_subsequence(token, field):
+        return 24 + int(8 * ratio)
+    return 0
+
+
+def animal_search_score(animal: dict, query: object) -> int:
+    """Puntaje de coincidencia: mayor cuanto más se parece al texto escrito."""
+    normalized_query = normalize_search_text(query)
+    if not normalized_query:
+        return 0
+    fields = [
+        normalize_search_text(animal.get("ear_tag")),
+        normalize_search_text(animal.get("name")),
+        normalize_search_text(animal.get("breed")),
+        normalize_search_text(animal.get("lot")),
+    ]
+    fields = [field for field in fields if field]
+    total = 0
+    for token in normalized_query.split():
+        best = 0
+        for field in fields:
+            score = _field_search_score(field, token)
+            if score > best:
+                best = score
+        if not best:
+            return 0
+        total += best
+    return total
 
 
 _DOSE_NUMERIC_RE = re.compile(r"^\d+(?:[.,]\d+)?$")

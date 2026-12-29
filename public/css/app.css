@@ -1370,6 +1370,18 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   color: var(--ink);
 }
 
+.search__clear[hidden] {
+  display: none;
+}
+
+.animals-results {
+  transition: opacity 0.15s ease;
+}
+
+.animals-results.is-updating {
+  opacity: 0.6;
+}
+
 .table-wrap {
   position: relative;
   width: 100%;

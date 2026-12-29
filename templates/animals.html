@@ -33,136 +33,17 @@
       {% endfor %}
     </div>
 
-    <form class="search" method="get" action="{{ url_for('animals_list') }}" role="search">
+    <form class="search" method="get" action="{{ url_for('animals_list') }}" role="search" data-live-search>
       <input type="hidden" name="estado" value="{{ estado }}">
       <label class="sr-only" for="buscar-animal">Buscar por arete, nombre, raza o lote</label>
       <span class="search__icon" aria-hidden="true">{{ icon('search', 18) }}</span>
-      <input class="search__input" id="buscar-animal" type="search" name="q" value="{{ q }}" placeholder="Buscar arete, nombre, lote…" maxlength="100" autocomplete="off">
+      <input class="search__input" id="buscar-animal" type="search" name="q" value="{{ q }}" placeholder="Buscar arete, nombre, lote…" maxlength="100" autocomplete="off" data-live-search-input>
       <button class="btn btn--small btn--soft" type="submit">Buscar</button>
-      {% if q %}
-      <a class="search__clear" href="{{ url_for('animals_list', estado=estado) }}" aria-label="Limpiar búsqueda" title="Limpiar búsqueda">{{ icon('x', 16) }}</a>
-      {% endif %}
+      <a class="search__clear" href="{{ url_for('animals_list', estado=estado) }}" aria-label="Limpiar búsqueda" title="Limpiar búsqueda" data-live-search-clear{% if not q %} hidden{% endif %}>{{ icon('x', 16) }}</a>
     </form>
   </div>
 
-  {% if animals %}
-  <div class="table-wrap animals-table-wrap">
-    <table class="table animals-table">
-      <thead>
-        <tr>
-          <th scope="col">Animal</th>
-          <th scope="col">Sexo / raza</th>
-          <th scope="col">Lote</th>
-          <th scope="col">Edad</th>
-          <th scope="col">Último peso</th>
-          <th scope="col">Vacuna</th>
-          <th scope="col">Estado</th>
-          <th scope="col"><span class="sr-only">Acciones</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for animal in animals %}
-        <tr>
-          <td>
-            <a class="animal-cell" href="{{ url_for('animal_detail', animal_id=animal.id) }}">
-              <span class="tag">{{ animal.ear_tag }}</span>
-              <span class="animal-cell__name">{{ animal.name or 'Sin nombre' }}</span>
-            </a>
-          </td>
-          <td>
-            {{ animal.sex }}
-            <span class="cell-sub">{{ animal.breed or 'Sin raza registrada' }}</span>
-          </td>
-          <td>{{ animal.lot or '—' }}</td>
-          <td>{{ animal.birth_date|edad }}</td>
-          <td>
-            {% if animal.latest_weight is not none %}
-            <strong>{{ animal.latest_weight|num(1) }} kg</strong>
-            <span class="cell-sub">{{ animal.latest_weight_date|fecha }}</span>
-            {% else %}
-            <span class="muted">Sin pesajes</span>
-            {% endif %}
-          </td>
-          <td>
-            {% set alert = next_by_animal.get(animal.id) %}
-            {% if alert %}
-            <span class="chip chip--{{ alert.reminder_state }}">{{ alert.reminder_label }}</span>
-            {% else %}
-            <span class="muted">—</span>
-            {% endif %}
-          </td>
-          <td><span class="status status--{{ animal.status|lower }}">{{ animal.status }}</span></td>
-          <td class="cell-action">
-            <div class="row-actions">
-              <a class="btn btn--primary btn--small" href="{{ url_for('weight_quick', animal_id=animal.id) }}" aria-label="Registrar pesaje para {{ animal.ear_tag }}" title="Pesar">{{ icon('weight', 15) }} Pesar</a>
-              <a class="icon-btn" href="{{ url_for('animal_detail', animal_id=animal.id) }}" aria-label="Ver ficha de {{ animal.ear_tag }}" title="Ver ficha">{{ icon('arrow-right', 18) }}</a>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="animals-results" data-live-results>
+    {% include "_animals_results.html" %}
   </div>
-
-  <ul class="animal-cards" aria-label="Animales">
-    {% for animal in animals %}
-    <li class="animal-card">
-      <div class="animal-card__top">
-        <a class="animal-card__main" href="{{ url_for('animal_detail', animal_id=animal.id) }}">
-          <span class="tag">{{ animal.ear_tag }}</span>
-          <span class="animal-card__name">{{ animal.name or 'Sin nombre' }}</span>
-        </a>
-        <span class="status status--{{ animal.status|lower }}">{{ animal.status }}</span>
-      </div>
-      <dl class="animal-card__facts">
-        <div>
-          <dt>Último peso</dt>
-          <dd>
-            {% if animal.latest_weight is not none %}
-            <strong>{{ animal.latest_weight|num(1) }} kg</strong>
-            <span class="cell-sub">{{ animal.latest_weight_date|fecha }}</span>
-            {% else %}
-            <span class="muted">Sin pesajes</span>
-            {% endif %}
-          </dd>
-        </div>
-        <div>
-          <dt>Vacuna</dt>
-          <dd>
-            {% set alert = next_by_animal.get(animal.id) %}
-            {% if alert %}
-            <span class="chip chip--{{ alert.reminder_state }}">{{ alert.reminder_label }}</span>
-            {% else %}
-            <span class="muted">Sin registro</span>
-            {% endif %}
-          </dd>
-        </div>
-      </dl>
-      <p class="animal-card__meta">{{ animal.sex }}{% if animal.breed %} · {{ animal.breed }}{% endif %}{% if animal.lot %} · Lote {{ animal.lot }}{% endif %} · {{ animal.birth_date|edad }}</p>
-      <div class="animal-card__actions">
-        <a class="btn btn--ghost" href="{{ url_for('animal_detail', animal_id=animal.id) }}">Ver ficha</a>
-        <a class="btn btn--primary" href="{{ url_for('weight_quick', animal_id=animal.id) }}" aria-label="Registrar pesaje para {{ animal.ear_tag }}">{{ icon('weight', 18) }} Pesar</a>
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% elif total_all == 0 %}
-  <div class="empty empty--page">
-    <span class="empty__icon empty__icon--aqua" aria-hidden="true">{{ icon('cow', 32) }}</span>
-    <h2>Aún no hay animales registrados</h2>
-    <p>Registra tu primer animal para empezar a llevar su peso y sus vacunaciones.</p>
-    <a class="btn btn--primary" href="{{ url_for('animal_new') }}">{{ icon('plus', 18) }} Registrar animal</a>
-  </div>
-  {% else %}
-  <div class="empty empty--page">
-    <span class="empty__icon" aria-hidden="true">{{ icon('search', 30) }}</span>
-    <h2>Sin resultados</h2>
-    <p>
-      {% if q %}No encontramos animales que coincidan con «{{ q }}»{% if estado != 'Todos' %} en estado {{ estado|lower }}{% endif %}.
-      {% else %}No hay animales en estado {{ estado|lower }}.{% endif %}
-    </p>
-    <a class="btn btn--ghost" href="{{ url_for('animals_list', estado='Todos') }}">Ver todos los animales</a>
-  </div>
-  {% endif %}
-</div>
 {% endblock %}

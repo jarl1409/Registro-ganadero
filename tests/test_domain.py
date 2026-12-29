@@ -4,6 +4,7 @@ from datetime import date
 
 from domain import (
     age_info,
+    animal_search_score,
     age_short,
     calculate_reminders,
     calculate_weight_metrics,
@@ -12,6 +13,7 @@ from domain import (
     format_date_medium,
     format_number,
     format_signed,
+    normalize_search_text,
     parse_date,
     parse_kg,
     reminder_counts,
@@ -265,3 +267,20 @@ def test_validate_vaccination_form():
     assert errors == {}
     assert data["next_due_date"] is None
     assert data["operator"] == "Sin identificar"
+
+
+def test_animal_search_score_ranks_closest_and_ignores_accents():
+    lulu = {"ear_tag": "1", "name": "Lulu", "breed": "Angus", "lot": "Norte"}
+    lucero = {"ear_tag": "2", "name": "Lucero", "breed": "Brahman", "lot": "Sur"}
+    jose = {"ear_tag": "A-003", "name": "José", "breed": "Holstein", "lot": "Este"}
+
+    assert normalize_search_text("  José   BRAHMAN ") == "jose brahman"
+    assert animal_search_score(lulu, "lu") > animal_search_score(lucero, "lu")
+    assert animal_search_score(lulu, "LULU") == 100
+    assert animal_search_score(lulu, "ll") > 0
+    assert animal_search_score(jose, "jose") == 100
+    assert animal_search_score(lucero, "lro") > 0
+    assert animal_search_score(jose, "lucero norte") == 0
+    assert animal_search_score(jose, "jose este") > 0
+    assert animal_search_score(jose, "%") == 0
+    assert animal_search_score(jose, "") == 0

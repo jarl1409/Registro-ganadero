@@ -595,11 +595,6 @@ def _store_new_weight(
     return data, sanitation, errors, new_id
 
 
-def _like_pattern(text: str) -> str:
-    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def _csv_response(filename: str, headers: list[str], rows: list[list]) -> Response:
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";")
@@ -921,14 +916,6 @@ def create_app(test_config: dict | None = None) -> Flask:
         if estado != "Todos":
             where.append("a.status = ?")
             params.append(estado)
-        if q:
-            pattern = _like_pattern(q)
-            where.append(
-                "(a.ear_tag LIKE ? ESCAPE '\\' OR a.name LIKE ? ESCAPE '\\' "
-                "OR a.breed LIKE ? ESCAPE '\\' OR a.lot LIKE ? ESCAPE '\\')"
-            )
-            params.extend([pattern, pattern, pattern, pattern])
-
         animals = db.fetch_all(
             conn,
             f"""
@@ -943,10 +930,18 @@ def create_app(test_config: dict | None = None) -> Flask:
             WHERE {' AND '.join(where)}
             ORDER BY CASE WHEN a.status = 'Activo' THEN 0 ELSE 1 END,
                      a.ear_tag COLLATE NOCASE ASC
-            LIMIT 1000
             """,
             params,
         )
+        if q:
+            scored = []
+            for animal in animals:
+                score = domain.animal_search_score(animal, q)
+                if score:
+                    scored.append((score, animal))
+            scored.sort(key=lambda item: item[0], reverse=True)
+            animals = [animal for _, animal in scored]
+        animals = animals[:1000]
 
         alert_rows = db.fetch_all(
             conn,
@@ -964,16 +959,22 @@ def create_app(test_config: dict | None = None) -> Flask:
         for alert in alerts:
             next_by_animal.setdefault(alert["animal_id"], alert)
 
-        return render_template(
-            "animals.html",
-            active="animals",
-            animals=animals,
-            estado=estado,
-            q=q,
-            status_counts=status_counts,
-            total_all=total_all,
-            next_by_animal=next_by_animal,
+        template = (
+            "_animals_results.html"
+            if request.args.get("fragment") == "1"
+            else "animals.html"
         )
+        context = {
+            "animals": animals,
+            "estado": estado,
+            "q": q,
+            "status_counts": status_counts,
+            "total_all": total_all,
+            "next_by_animal": next_by_animal,
+        }
+        if template == "animals.html":
+            context["active"] = "animals"
+        return render_template(template, **context)
 
     @app.route("/animales/nuevo", methods=["GET", "POST"])
     def animal_new():

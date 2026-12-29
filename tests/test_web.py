@@ -588,6 +588,35 @@ def test_vaccination_flow_reminders_edit_and_delete(client, add_animal):
     assert rows[1][7].count("/") == 2
 
 
+def test_list_live_search_fragment_ranks_closest_matches(client, add_animal):
+    animal_id_from(add_animal("A-001", name="Lucero", breed="Brahman", lot="Norte"))
+    animal_id_from(add_animal("A-002", name="Lulu", breed="Angus", lot="Sur"))
+    animal_id_from(add_animal("A-003", name="José", breed="Holstein", lot="Este"))
+
+    page = body(client.get("/animales", query_string={"estado": "Todos", "q": "lu"}))
+    assert "A-001" in page and "A-002" in page
+    assert "A-003" not in page
+    assert page.index("A-002") < page.index("A-001")
+
+    accents = body(client.get("/animales", query_string={"estado": "Todos", "q": "jose"}))
+    assert "A-003" in accents
+    assert "A-001" not in accents
+
+    fuzzy = body(client.get("/animales", query_string={"estado": "Todos", "q": "lro"}))
+    assert "A-001" in fuzzy
+    assert "A-002" not in fuzzy
+
+    fragment_response = client.get(
+        "/animales", query_string={"estado": "Todos", "q": "lul", "fragment": "1"}
+    )
+    fragment = body(fragment_response)
+    assert "A-002" in fragment
+    assert "A-001" not in fragment
+    assert "<html" not in fragment.lower()
+    assert "data-live-results" not in fragment
+    assert 'data-live-search' in body(client.get("/animales", query_string={"estado": "Todos"}))
+
+
 def test_list_filters_search_and_dashboard_activity(client, add_animal):
     a = animal_id_from(
         add_animal("A-001", name="Lucero", breed="Brahman", lot="Norte", status="Activo")

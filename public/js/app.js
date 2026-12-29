@@ -600,6 +600,144 @@
     });
   }
 
+  function setupLiveSearch() {
+    var form = document.querySelector("[data-live-search]");
+    if (!form || !window.fetch || !window.URLSearchParams || !window.URL) {
+      return;
+    }
+    var input = form.querySelector("[data-live-search-input]");
+    var results = document.querySelector("[data-live-results]");
+    if (!input || !results) {
+      return;
+    }
+    var clear = form.querySelector("[data-live-search-clear]");
+    var estadoInput = form.querySelector('input[name="estado"]');
+    var estado = estadoInput ? estadoInput.value : "Activo";
+    var timer = null;
+    var controller = null;
+    var requestSeq = 0;
+
+    function fragmentUrl(query) {
+      var params = new window.URLSearchParams();
+      params.set("estado", estado);
+      if (query) {
+        params.set("q", query);
+      }
+      params.set("fragment", "1");
+      return form.action + "?" + params.toString();
+    }
+
+    function syncUrlAndLinks(query) {
+      if (clear) {
+        clear.hidden = !query;
+      }
+      var tabs = document.querySelectorAll(".filter-tab");
+      for (var i = 0; i < tabs.length; i += 1) {
+        var raw = tabs[i].getAttribute("href");
+        if (!raw) {
+          continue;
+        }
+        var linkUrl = new window.URL(raw, window.location.href);
+        if (query) {
+          linkUrl.searchParams.set("q", query);
+        } else {
+          linkUrl.searchParams.delete("q");
+        }
+        tabs[i].setAttribute("href", linkUrl.pathname + linkUrl.search);
+      }
+      if (window.history && typeof window.history.replaceState === "function") {
+        var ownUrl = new window.URL(window.location.href);
+        if (query) {
+          ownUrl.searchParams.set("q", query);
+        } else {
+          ownUrl.searchParams.delete("q");
+        }
+        window.history.replaceState(
+          null,
+          "",
+          ownUrl.pathname + ownUrl.search + ownUrl.hash
+        );
+      }
+    }
+
+    function runSearch(query) {
+      requestSeq += 1;
+      var current = requestSeq;
+      if (controller) {
+        controller.abort();
+      }
+      controller =
+        typeof window.AbortController === "function" ? new window.AbortController() : null;
+      results.classList.add("is-updating");
+      results.setAttribute("aria-busy", "true");
+      var options = {
+        credentials: "same-origin",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      };
+      if (controller) {
+        options.signal = controller.signal;
+      }
+      window
+        .fetch(fragmentUrl(query), options)
+        .then(function (response) {
+          if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+          }
+          return response.text();
+        })
+        .then(function (html) {
+          if (current === requestSeq) {
+            results.innerHTML = html;
+          }
+        })
+        .catch(function (error) {
+          if (error && error.name === "AbortError") {
+            return;
+          }
+          /* Si falla la red se conserva la lista actual; el formulario sigue disponible. */
+        })
+        .then(function () {
+          if (current === requestSeq) {
+            results.classList.remove("is-updating");
+            results.removeAttribute("aria-busy");
+          }
+        });
+    }
+
+    function search(rawValue, immediate) {
+      var query = rawValue.replace(/\s+/g, " ").trim();
+      syncUrlAndLinks(query);
+      if (timer) {
+        window.clearTimeout(timer);
+      }
+      if (immediate) {
+        timer = null;
+        runSearch(query);
+        return;
+      }
+      timer = window.setTimeout(function () {
+        timer = null;
+        runSearch(query);
+      }, 120);
+    }
+
+    input.addEventListener("input", function () {
+      search(input.value, false);
+    });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      search(input.value, true);
+    });
+    if (clear) {
+      clear.addEventListener("click", function (event) {
+        event.preventDefault();
+        input.value = "";
+        search("", true);
+        input.focus();
+      });
+    }
+  }
+
   function setupNotices() {
     var buttons = document.querySelectorAll("[data-dismiss-notice]");
     for (var i = 0; i < buttons.length; i += 1) {
@@ -1050,6 +1188,7 @@
     setupQuickSubmit();
     setupNotices();
     setupConfirmations();
+    setupLiveSearch();
     setupPhotoPickers();
     setupPhotoDialog();
     setupCharts();
