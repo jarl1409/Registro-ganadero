@@ -374,6 +374,34 @@ def calculate_herd_weight_summary(weights: list[dict]) -> dict:
     }
 
 
+def calculate_weight_gain(
+    first_kg: object,
+    first_date: object,
+    last_kg: object,
+    last_date: object,
+) -> dict | None:
+    """Ganancia total, días y promedio diario entre el primer y último pesaje.
+
+    Los días se cuentan hasta la fecha del último pesaje (no hasta hoy).
+    Devuelve None si el animal no tiene pesajes.
+    """
+    if first_kg is None or last_kg is None:
+        return None
+    try:
+        initial = float(first_kg)
+        current = float(last_kg)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(initial) or not math.isfinite(current):
+        return None
+    start = parse_date(first_date)
+    end = parse_date(last_date)
+    days = (end - start).days if start and end else None
+    gain = current - initial
+    daily = gain / days if days is not None and days > 0 else None
+    return {"gain_kg": gain, "days": days, "daily_gain_kg": daily}
+
+
 # ---------------------------------------------------------------------------
 # Vacunaciones y recordatorios
 # ---------------------------------------------------------------------------

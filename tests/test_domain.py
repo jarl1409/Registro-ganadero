@@ -11,6 +11,7 @@ from domain import (
     age_short,
     calculate_herd_weight_summary,
     calculate_reminders,
+    calculate_weight_gain,
     calculate_weight_metrics,
     describe_product_formula,
     format_date,
@@ -483,3 +484,21 @@ def test_herd_weight_summary_uses_first_and_last_weight_per_animal():
     assert single["gain_kg"] == 0.0
     assert single["gain_percent"] == 0.0
     assert single["average_gain_kg"] == 0.0
+
+
+def test_calculate_weight_gain_uses_first_and_last_weighing_dates():
+    gain = calculate_weight_gain(117, "2026-08-26", 129.5, "2026-12-28")
+    assert gain["gain_kg"] == pytest.approx(12.5)
+    assert gain["days"] == 124
+    assert gain["daily_gain_kg"] == pytest.approx(12.5 / 124)
+
+    negative = calculate_weight_gain(134, "2026-05-19", 120, "2026-12-28")
+    assert negative["gain_kg"] == pytest.approx(-14.0)
+    assert negative["daily_gain_kg"] < 0
+
+    single = calculate_weight_gain(117, "2026-08-26", 117, "2026-08-26")
+    assert single["gain_kg"] == 0.0
+    assert single["days"] == 0
+    assert single["daily_gain_kg"] is None
+
+    assert calculate_weight_gain(None, None, None, None) is None

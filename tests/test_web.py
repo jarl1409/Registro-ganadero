@@ -686,7 +686,8 @@ def test_list_filters_search_and_dashboard_activity(client, add_animal):
 
     listing = body(client.get("/animales"))
     assert "330,0 kg" in listing
-    assert "Vence en 12 días" in listing
+    assert "Sin variación" in listing
+    assert "Vence en 12 días" not in listing
 
     dashboard = body(client.get("/"))
     assert "Pesaje registrado" in dashboard
@@ -2021,3 +2022,38 @@ def test_dashboard_shows_general_herd_weight_summary(client, add_animal):
     # El desglose por lote queda pendiente: no se muestra en el tablero.
     assert "Por lote" not in dashboard
     assert "Lote 1" not in dashboard
+
+
+def test_animals_list_shows_gain_and_days_instead_of_vaccine(client, add_animal):
+    gain_id = animal_id_from(add_animal("A-001", name="Ganancia"))
+    loss_id = animal_id_from(add_animal("A-002", name="Bajó"))
+    single_id = animal_id_from(add_animal("A-003", name="Un solo pesaje"))
+    animal_id_from(add_animal("A-004", name="Sin pesajes"))
+
+    for animal_id, rows in (
+        (gain_id, ((offset_iso(-126), "117"), (offset_iso(-1), "129.5"))),
+        (loss_id, ((offset_iso(-126), "134"), (offset_iso(-1), "120"))),
+        (single_id, ((offset_iso(-5), "150"),)),
+    ):
+        for day, kg in rows:
+            response = client.post(
+                f"/animales/{animal_id}/pesos",
+                data={"date": day, "kg": kg, "operator": "Ana", "notes": ""},
+            )
+            assert response.status_code == 302
+
+    listing = body(client.get("/animales"))
+    assert '<th scope="col">Ganancia</th>' in listing
+    assert '<th scope="col">Vacuna</th>' not in listing
+    assert "<dt>Vacuna</dt>" not in listing
+    assert "su último peso y su ganancia" in listing
+    # +12,5 kg en 125 días; -14,0 kg en 125 días.
+    assert "+12,5 kg" in listing
+    assert "+0,10 kg/día · 125 días" in listing
+    assert "−14,0 kg" in listing
+    assert "−0,11 kg/día · 125 días" in listing
+    assert "text-up" in listing
+    assert "text-down" in listing
+    assert "Sin variación" in listing
+    assert "Sin pesajes" in listing
+    assert "Sin registro" not in listing

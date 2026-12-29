@@ -9,7 +9,7 @@
           <th scope="col">Lote</th>
           <th scope="col">Edad</th>
           <th scope="col">Último peso</th>
-          <th scope="col">Vacuna</th>
+          <th scope="col">Ganancia</th>
           <th scope="col">Estado</th>
           <th scope="col"><span class="sr-only">Acciones</span></th>
         </tr>
@@ -38,11 +38,16 @@
             {% endif %}
           </td>
           <td>
-            {% set alert = next_by_animal.get(animal.id) %}
-            {% if alert %}
-            <span class="chip chip--{{ alert.reminder_state }}">{{ alert.reminder_label }}</span>
+            {% set gain = animal.gain %}
+            {% if gain %}
+              {% if gain.days is not none and gain.days > 0 and gain.daily_gain_kg is not none %}
+              <strong class="{% if gain.gain_kg > 0 %}text-up{% elif gain.gain_kg < 0 %}text-down{% endif %}">{{ gain.gain_kg|signo(1) }} kg</strong>
+              <span class="cell-sub">{{ gain.daily_gain_kg|signo(2) }} kg/día · {{ gain.days }} día{{ 's' if gain.days != 1 }}</span>
+              {% else %}
+              <span class="muted">Sin variación</span>
+              {% endif %}
             {% else %}
-            <span class="muted">—</span>
+            <span class="muted">Sin pesajes</span>
             {% endif %}
           </td>
           <td><span class="status status--{{ animal.status|lower }}">{{ animal.status }}</span></td>
@@ -81,13 +86,18 @@
           </dd>
         </div>
         <div>
-          <dt>Vacuna</dt>
+          <dt>Ganancia</dt>
           <dd>
-            {% set alert = next_by_animal.get(animal.id) %}
-            {% if alert %}
-            <span class="chip chip--{{ alert.reminder_state }}">{{ alert.reminder_label }}</span>
+            {% set gain = animal.gain %}
+            {% if gain %}
+              {% if gain.days is not none and gain.days > 0 and gain.daily_gain_kg is not none %}
+              <strong class="{% if gain.gain_kg > 0 %}text-up{% elif gain.gain_kg < 0 %}text-down{% endif %}">{{ gain.gain_kg|signo(1) }} kg</strong>
+              <span class="cell-sub">{{ gain.daily_gain_kg|signo(2) }} kg/día · {{ gain.days }} día{{ 's' if gain.days != 1 }}</span>
+              {% else %}
+              <span class="muted">Sin variación</span>
+              {% endif %}
             {% else %}
-            <span class="muted">Sin registro</span>
+            <span class="muted">Sin pesajes</span>
             {% endif %}
           </dd>
         </div>

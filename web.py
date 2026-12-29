@@ -1129,7 +1129,13 @@ def create_app(test_config: dict | None = None) -> Flask:
                     ORDER BY w.date DESC, w.id DESC LIMIT 1) AS latest_weight,
                    (SELECT w.date FROM weights w
                     WHERE w.animal_id = a.id
-                    ORDER BY w.date DESC, w.id DESC LIMIT 1) AS latest_weight_date
+                    ORDER BY w.date DESC, w.id DESC LIMIT 1) AS latest_weight_date,
+                   (SELECT w.kg FROM weights w
+                    WHERE w.animal_id = a.id
+                    ORDER BY w.date ASC, w.id ASC LIMIT 1) AS first_weight,
+                   (SELECT w.date FROM weights w
+                    WHERE w.animal_id = a.id
+                    ORDER BY w.date ASC, w.id ASC LIMIT 1) AS first_weight_date
             FROM animals a
             WHERE {' AND '.join(where)}
             ORDER BY a.id ASC
@@ -1146,22 +1152,13 @@ def create_app(test_config: dict | None = None) -> Flask:
             scored.sort(key=lambda item: item[0], reverse=True)
             animals = [animal for _, animal in scored]
         animals = animals[:1000]
-
-        alert_rows = db.fetch_all(
-            conn,
-            """
-            SELECT v.id, v.animal_id, v.date, v.product, v.next_due_date,
-                   a.ear_tag, a.name AS animal_name
-            FROM vaccinations v
-            JOIN animals a ON a.id = v.animal_id
-            WHERE a.is_deleted = 0 AND a.status = 'Activo'
-            ORDER BY v.date DESC, v.id DESC
-            """,
-        )
-        _, alerts = domain.calculate_reminders(alert_rows, today=date.today())
-        next_by_animal: dict[int, dict] = {}
-        for alert in alerts:
-            next_by_animal.setdefault(alert["animal_id"], alert)
+        for animal in animals:
+            animal["gain"] = domain.calculate_weight_gain(
+                animal.get("first_weight"),
+                animal.get("first_weight_date"),
+                animal.get("latest_weight"),
+                animal.get("latest_weight_date"),
+            )
 
         template = (
             "_animals_results.html"
@@ -1174,7 +1171,6 @@ def create_app(test_config: dict | None = None) -> Flask:
             "q": q,
             "status_counts": status_counts,
             "total_all": total_all,
-            "next_by_animal": next_by_animal,
         }
         if template == "animals.html":
             context["active"] = "animals"
