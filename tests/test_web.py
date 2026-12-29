@@ -1966,3 +1966,17 @@ def test_vaccination_forms_receive_weight_and_dose_hooks(client, add_animal):
     edit_weight = body(client.get(f"/pesos/{weight_id}/editar"))
     assert "data-dose-weight-input" in edit_weight
     assert 'data-vaccine-block' in edit_weight
+
+
+def test_animals_list_sorted_naturally_by_ear_tag(client, add_animal):
+    for tag in ("10", "2", "1", "13"):
+        assert add_animal(tag, name=f"Animal {tag}").status_code == 302
+    listing = body(client.get("/animales"))
+    positions = [listing.index(f'<span class="tag">{tag}</span>') for tag in ("1", "2", "10", "13")]
+    assert positions == sorted(positions)
+    # También en la búsqueda instantánea y con todos los estados.
+    filtered = body(client.get("/animales?estado=Todos"))
+    positions_filtered = [
+        filtered.index(f'<span class="tag">{tag}</span>') for tag in ("1", "2", "10", "13")
+    ]
+    assert positions_filtered == sorted(positions_filtered)

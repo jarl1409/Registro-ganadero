@@ -427,6 +427,20 @@ def normalize_search_text(value: object) -> str:
     return re.sub(r"\s+", " ", text.lower()).strip()
 
 
+_NATURAL_SPLIT_RE = re.compile(r"(\d+)")
+
+
+def animal_ear_tag_sort_key(value: object) -> tuple:
+    """Orden natural por arete: 1, 2, 10… y A-2 antes que A-10."""
+    text = normalize_search_text(value)
+    parts = tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in _NATURAL_SPLIT_RE.split(text)
+        if part
+    )
+    return parts, text
+
+
 def _is_subsequence(needle: str, haystack: str) -> bool:
     position = 0
     for char in haystack:

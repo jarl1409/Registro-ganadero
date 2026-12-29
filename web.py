@@ -321,10 +321,11 @@ def _pending_animals_for_date(conn, weight_date: str) -> list[dict]:
               SELECT 1 FROM weights w
               WHERE w.animal_id = a.id AND w.date = ?
           )
-        ORDER BY a.ear_tag COLLATE NOCASE ASC
+        ORDER BY a.id ASC
         """,
         (weight_date,),
     )
+    animals.sort(key=lambda item: domain.animal_ear_tag_sort_key(item.get("ear_tag")))
 
 
 def _sanitation_desired_vaccines(sanitation: dict) -> list[dict]:
@@ -1119,11 +1120,11 @@ def create_app(test_config: dict | None = None) -> Flask:
                     ORDER BY w.date DESC, w.id DESC LIMIT 1) AS latest_weight_date
             FROM animals a
             WHERE {' AND '.join(where)}
-            ORDER BY CASE WHEN a.status = 'Activo' THEN 0 ELSE 1 END,
-                     a.ear_tag COLLATE NOCASE ASC
+            ORDER BY a.id ASC
             """,
             params,
         )
+        animals.sort(key=lambda animal: domain.animal_ear_tag_sort_key(animal.get("ear_tag")))
         if q:
             scored = []
             for animal in animals:

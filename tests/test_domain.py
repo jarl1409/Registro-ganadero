@@ -4,6 +4,7 @@ from datetime import date
 
 from domain import (
     age_info,
+    animal_ear_tag_sort_key,
     animal_search_score,
     age_short,
     calculate_reminders,
@@ -424,3 +425,16 @@ def test_validate_product_form_covers_formula_types_and_aliases():
         {"name": "Producto X", "formula_type": "options", "options": "15, abc"}
     )
     assert "options" in errors
+
+
+def test_animal_ear_tag_natural_sort_order():
+    tags = ["10", "2", "A-10", "1", "A-2", "13", "A-1"]
+    assert sorted(tags, key=animal_ear_tag_sort_key) == [
+        "1",
+        "2",
+        "10",
+        "13",
+        "A-1",
+        "A-2",
+        "A-10",
+    ]
