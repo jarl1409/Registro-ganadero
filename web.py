@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 from datetime import date, timedelta
 
 from flask import (
@@ -1558,6 +1559,11 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.context_processor
     def inject_globals():
+        def static_asset(filename: str) -> str:
+            if os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"):
+                return "/" + filename.lstrip("/")
+            return url_for("static", filename=filename)
+
         notices = []
         ok_code = request.args.get("ok", "")
         error_code = request.args.get("error", "")
@@ -1573,6 +1579,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             "today_long": domain.format_date_long(date.today()),
             "backend_label": db.backend_name(),
             "storage_label": storage.backend_name(),
+            "static_asset": static_asset,
         }
 
     @app.after_request
