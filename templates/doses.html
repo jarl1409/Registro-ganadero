@@ -12,6 +12,7 @@
       <option value="linear"{% if f.formula_type == 'linear' %} selected{% endif %}>Proporcional al peso</option>
       <option value="options"{% if f.formula_type == 'options' %} selected{% endif %}>Opciones fijas (ml)</option>
     </select>
+    {% if errs.get('formula_type') %}<p class="field-error">{{ errs.formula_type }}</p>{% endif %}
   </div>
   <div class="field">
     <label for="{{ prefix }}-rounding">Redondeo</label>
@@ -32,17 +33,21 @@
 
 {% block content %}
 <section class="page-head">
-  <div><p class="eyebrow">Configuración de medicamentos</p><h1>Dosis de insumos</h1><p class="lede">Edita desde aquí la fórmula sugerida de cada insumo Medicina en ml o L. La fórmula se guarda en la ficha del insumo y se usa en vacunaciones y saneamientos.</p></div>
-  <div class="page-head__actions"><a class="btn btn--ghost" href="{{ url_for('insumos') }}">Ver insumos</a></div>
+  <div><p class="eyebrow">Configuración de medicamentos</p><h1>Dosis de insumos</h1><p class="lede">Aquí aparecen los insumos que ya tienen una fórmula. Puedes editarla desde su acordeón; para configurar otra, busca el insumo en Agregar dosis.</p></div>
+  <div class="page-head__actions">
+    {% if supplies_without_dose %}<button class="btn btn--primary" type="button" data-dose-modal-open>{{ icon('plus', 18) }} Agregar dosis</button>
+    {% else %}<button class="btn btn--primary" type="button" disabled>{{ icon('plus', 18) }} Agregar dosis</button>{% endif %}
+    <a class="btn btn--ghost" href="{{ url_for('insumos') }}">Ver insumos</a>
+  </div>
 </section>
 
 <div class="products-grid">
 {% for supply in supplies %}
 {% set f = edit_form if edit_id == supply.id else supply.dose_form %}
 {% set errs = errors if edit_id == supply.id else {} %}
-<details class="card product-card product-card--accordion{% if f.formula_type == 'none' %} is-inactive{% endif %}" name="dosis-por-insumo" id="insumo-{{ supply.id }}"{% if edit_id == supply.id %} open{% endif %}>
+<details class="card product-card product-card--accordion" name="dosis-por-insumo" id="insumo-{{ supply.id }}"{% if edit_id == supply.id %} open{% endif %}>
   <summary class="product-card__summary">
-    <div class="product-card__head"><div><p class="eyebrow">{{ supply.category }} · {{ supply.unit }}</p><h2>{{ supply.name }}</h2></div><span class="chip chip--{{ 'later' if f.formula_type != 'none' else 'neutral' }}">{{ 'Con sugerencia' if f.formula_type != 'none' else 'Sin sugerencia' }}</span></div>
+    <div class="product-card__head"><div><p class="eyebrow">{{ supply.category }} · {{ supply.unit }}</p><h2>{{ supply.name }}</h2></div><span class="chip chip--later">Con sugerencia</span></div>
     <p class="product-card__formula">{{ icon('syringe', 16) }} <span>{{ supply.description }}</span></p>
   </summary>
   <div class="product-card__body">
@@ -54,7 +59,28 @@
   </div>
 </details>
 {% else %}
-<div class="card empty empty--compact"><h3>No hay insumos de Medicina en ml o L</h3><p>Registra primero un insumo elegible desde Inventario para configurar sus dosis.</p><a class="btn btn--primary" href="{{ url_for('insumo_new') }}">Crear insumo</a></div>
+<div class="card empty empty--compact"><h3>Aún no hay dosis configuradas</h3><p>Usa Agregar dosis para buscar un insumo existente y definir su fórmula.</p></div>
 {% endfor %}
 </div>
+
+{% if supplies_without_dose %}
+<dialog class="dose-dialog" data-dose-create-dialog{% if new_errors %} data-dose-open-on-load{% endif %} aria-labelledby="dose-create-title">
+  <div class="dose-dialog__head"><div><p class="eyebrow">Insumo existente</p><h2 id="dose-create-title">Agregar dosis</h2></div><button class="dose-dialog__close" type="button" data-dose-modal-close aria-label="Cerrar">×</button></div>
+  <p class="field-help">Busca y selecciona un insumo de Medicina en ml o L que todavía no tenga fórmula.</p>
+  {% if new_errors %}<div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa la selección y los campos marcados.</div>{% endif %}
+  <form class="form" method="post" action="{{ url_for('dose_new') }}" data-dose-create-form>
+    <div class="field"><label for="dose-create-search">Buscar insumo</label><input id="dose-create-search" type="search" placeholder="Escribe el nombre del insumo" autocomplete="off" data-dose-supply-search></div>
+    <div class="field"><label for="dose-create-supply">Insumo existente</label>
+      <select id="dose-create-supply" name="supply_id" required data-dose-supply-select>
+        <option value="">Selecciona un insumo</option>
+        {% for supply in supplies_without_dose %}<option value="{{ supply.id }}"{% if new_form.supply_id|string == supply.id|string %} selected{% endif %}>{{ supply.name }} · {{ supply.unit }}</option>{% endfor %}
+      </select>
+      {% if new_errors.get('supply_id') %}<p class="field-error">{{ new_errors.supply_id }}</p>{% endif %}
+      <p class="field-help" data-dose-no-results hidden>No hay insumos con ese nombre.</p>
+    </div>
+    {{ formula_fields(new_form, new_errors, 'dosis-nueva') }}
+    <div class="form-actions"><button class="btn btn--primary" type="submit">{{ icon('plus', 18) }} Guardar dosis</button><button class="btn btn--ghost" type="button" data-dose-modal-close>Cancelar</button></div>
+  </form>
+</dialog>
+{% endif %}
 {% endblock %}

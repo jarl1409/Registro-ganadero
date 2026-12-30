@@ -2498,6 +2498,14 @@ def create_app(test_config: dict | None = None) -> Flask:
             conn,
             """SELECT * FROM supplies
                WHERE category = 'Medicina' AND unit IN ('ml', 'L')
+                 AND formula_type <> 'none'
+               ORDER BY name COLLATE NOCASE ASC""",
+        )
+        supplies_without_dose = db.fetch_all(
+            conn,
+            """SELECT id, name, category, unit FROM supplies
+               WHERE category = 'Medicina' AND unit IN ('ml', 'L')
+                 AND formula_type = 'none'
                ORDER BY name COLLATE NOCASE ASC""",
         )
         for supply in supplies:
@@ -2509,13 +2517,57 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "options": supply.get("options") or "",
                 "rounding": supply.get("rounding") or "integer",
             }
-        context = {"active": "dosis", "supplies": supplies, "edit_id": None, "errors": {}}
+        context = {
+            "active": "dosis",
+            "supplies": supplies,
+            "supplies_without_dose": supplies_without_dose,
+            "edit_id": None,
+            "errors": {},
+            "new_errors": {},
+            "new_form": {
+                "supply_id": "",
+                "formula_type": "linear",
+                "dose_ml": "",
+                "per_kg": "",
+                "options": "",
+                "rounding": "integer",
+            },
+        }
         context.update(overrides)
         return render_template("doses.html", **context)
 
     @app.get("/dosis")
     def doses():
         return _dose_page(_request_db())
+
+    @app.post("/dosis/nueva")
+    def dose_new():
+        conn = _request_db()
+        supply_id = request.form.get("supply_id", type=int)
+        supply = db.fetch_one(conn, "SELECT * FROM supplies WHERE id = ?", (supply_id,)) if supply_id else None
+        data, errors = domain.validate_formula_fields(request.form)
+        if supply is None or supply.get("category") != "Medicina" or supply.get("unit") not in ("ml", "L"):
+            errors["supply_id"] = "Selecciona un insumo de Medicina con unidad ml o L."
+        elif supply.get("formula_type") != "none":
+            errors["supply_id"] = "Ese insumo ya tiene una fórmula de dosis."
+        if data["formula_type"] == "none":
+            errors["formula_type"] = "Elige una fórmula proporcional o de opciones fijas."
+        form = {
+            **data,
+            "supply_id": str(supply_id or ""),
+            "dose_ml": domain.format_ml_number(data["dose_ml"]),
+            "per_kg": domain.format_ml_number(data["per_kg"]),
+        }
+        if errors:
+            return _dose_page(conn, new_form=form, new_errors=errors), 422
+        timestamp = domain.now_iso()
+        db.execute_write(
+            conn,
+            """UPDATE supplies SET formula_type = ?, dose_ml = ?, per_kg = ?,
+               options = ?, rounding = ?, updated_at = ? WHERE id = ?""",
+            (data["formula_type"], data["dose_ml"], data["per_kg"], data["options"], data["rounding"], timestamp, supply_id),
+        )
+        return redirect(url_for("doses", ok="dosis_actualizada") + f"#insumo-{supply_id}")
 
     @app.post("/dosis/<int:supply_id>")
     def dose_edit(supply_id: int):

@@ -1670,6 +1670,56 @@
     refresh();
   }
 
+  function setupDoseCreateDialog() {
+    var dialog = document.querySelector("[data-dose-create-dialog]");
+    if (!dialog) {
+      return;
+    }
+    var openButton = document.querySelector("[data-dose-modal-open]");
+    var closeButtons = dialog.querySelectorAll("[data-dose-modal-close]");
+    var search = dialog.querySelector("[data-dose-supply-search]");
+    var select = dialog.querySelector("[data-dose-supply-select]");
+    var noResults = dialog.querySelector("[data-dose-no-results]");
+    if (openButton) {
+      openButton.addEventListener("click", function () {
+        dialog.showModal();
+        if (search) {
+          search.focus();
+        }
+      });
+    }
+    for (var i = 0; i < closeButtons.length; i += 1) {
+      closeButtons[i].addEventListener("click", function () {
+        dialog.close();
+      });
+    }
+    if (search && select) {
+      search.addEventListener("input", function () {
+        var query = normalizeProductKey(search.value);
+        var matches = 0;
+        var options = select.querySelectorAll("option");
+        for (var j = 1; j < options.length; j += 1) {
+          var matchesQuery = !query || normalizeProductKey(options[j].textContent).indexOf(query) !== -1;
+          options[j].hidden = !matchesQuery;
+          if (matchesQuery) {
+            matches += 1;
+          } else if (select.value === options[j].value) {
+            select.value = "";
+          }
+        }
+        if (noResults) {
+          noResults.hidden = matches > 0;
+        }
+      });
+    }
+    if (dialog.hasAttribute("data-dose-open-on-load")) {
+      dialog.showModal();
+      if (search) {
+        search.focus();
+      }
+    }
+  }
+
   function setupPhotoDialog() {
     var dialog = document.getElementById("photo-dialog");
     if (!dialog || typeof dialog.showModal !== "function") {
@@ -1951,6 +2001,7 @@
     setupPhotoDialog();
     setupPurchaseForm();
     setupSupplyDoseFields();
+    setupDoseCreateDialog();
     setupCharts();
   }
 

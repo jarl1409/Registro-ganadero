@@ -1719,6 +1719,7 @@ def test_dose_editor_catalog_and_embeddable_catalog(client, add_animal):
     _create_supply(client, name="Delcinfox", formula_type="linear", dose_ml="1", per_kg="40")
     _create_supply(client, name="Imidocarb-LH", formula_type="linear", dose_ml="2.5", per_kg="100")
     _create_supply(client, name="Oxitetraciclina", formula_type="options", options="15, 20")
+    _create_supply(client, name="Vacuna nueva")
     _create_supply(client, name="Sal mineral", category="Alimento", unit="kg")
 
     page = client.get("/dosis")
@@ -1728,6 +1729,10 @@ def test_dose_editor_catalog_and_embeddable_catalog(client, add_animal):
     assert "Delcinfox" in markup and "Imidocarb-LH" in markup
     assert "Oxitetraciclina" in markup and "1 ml por cada 40 kg" in markup
     assert "Dosis fija: 15 ml / 20 ml" in markup
+    assert markup.count('class="card product-card product-card--accordion') == 3
+    assert "Vacuna nueva" in markup
+    assert "data-dose-modal-open" in markup
+    assert "data-dose-supply-search" in markup
     assert 'name="dosis-por-insumo"' in markup
     assert client.get("/productos").status_code == 404
     assert 'href="/dosis"' in markup
@@ -1834,9 +1839,21 @@ def test_supply_formula_edit_rename_and_validation(client, add_animal):
     })
     assert none.status_code == 302
     page = body(client.get("/dosis"))
-    assert "Sin fórmula (solo texto libre)" in page
+    assert f'id="insumo-{supply_id}"' not in page
+    assert "Imidocarb Plus · ml" in page
     catalog = catalog_from_page(body(client.get(f"/animales/{animal}/pesar")))
     assert "Imidocarb Plus" not in [item["name"] for item in catalog]
+
+    added = client.post("/dosis/nueva", data={
+        "supply_id": str(supply_id), "formula_type": "linear",
+        "dose_ml": "1", "per_kg": "50", "options": "", "rounding": "integer",
+    })
+    assert added.status_code == 302
+    page = body(client.get("/dosis"))
+    assert f'id="insumo-{supply_id}"' in page
+    saved_supply = next(s for s in _backup(client)["insumos"] if s["id"] == supply_id)
+    assert saved_supply["formula_type"] == "linear"
+    assert saved_supply["dose_ml"] == 1.0
 
     invalid = _create_supply(client, name="Vacuna inválida", formula_type="linear")
     assert invalid.status_code == 422

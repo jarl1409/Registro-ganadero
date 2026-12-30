@@ -3828,6 +3828,51 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   align-items: start;
 }
 
+.dose-dialog {
+  width: min(620px, calc(100vw - 28px));
+  max-height: min(90vh, 860px);
+  margin: auto;
+  padding: 24px;
+  overflow-y: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 72px rgba(15, 43, 50, 0.24);
+}
+
+.dose-dialog::backdrop {
+  background: rgba(8, 35, 42, 0.48);
+  backdrop-filter: blur(3px);
+}
+
+.dose-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.dose-dialog__head h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+}
+
+.dose-dialog__close {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--ink-soft);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
 .product-card {
   display: grid;
   gap: 12px;
