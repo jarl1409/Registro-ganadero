@@ -40,16 +40,20 @@
 {% for p in products %}
 {% set f = edit_form if edit_id == p.id else edit_forms[p.id] %}
 {% set errs = edit_errors if edit_id == p.id else {} %}
-<section class="card product-card{% if not p.is_active %} is-inactive{% endif %}" id="insumo-{{ p.supply_id }}">
-  <div class="product-card__head"><div><p class="eyebrow">{{ p.category }} · {{ p.unit }}</p><h2>{{ p.supply_name }}</h2></div><span class="chip chip--{{ 'later' if p.is_active else 'neutral' }}">{{ 'Activa' if p.is_active else 'Desactivada' }}</span></div>
-  <p class="product-card__formula">{{ icon('syringe', 16) }} <span>{{ p.description }}</span></p>
+<details class="card product-card product-card--accordion{% if not p.is_active %} is-inactive{% endif %}" name="dosis-por-insumo" id="insumo-{{ p.supply_id }}"{% if edit_id == p.id or errs %} open{% endif %}>
+  <summary class="product-card__summary">
+    <div class="product-card__head"><div><p class="eyebrow">{{ p.category }} · {{ p.unit }}</p><h2>{{ p.supply_name }}</h2></div><span class="chip chip--{{ 'later' if p.is_active else 'neutral' }}">{{ 'Activa' if p.is_active else 'Desactivada' }}</span></div>
+    <p class="product-card__formula">{{ icon('syringe', 16) }} <span>{{ p.description }}</span></p>
+  </summary>
+  <div class="product-card__body">
   {% if errs %}<div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los campos marcados antes de guardar.</div>{% endif %}
   <form class="form" method="post" action="{{ url_for('product_edit', product_id=p.id) }}">
     {{ formula_fields(f, errs, 'prod-' ~ p.id) }}
     <div class="form-actions"><button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} Guardar dosis</button></div>
   </form>
   <form class="product-card__toggle" method="post" action="{{ url_for('product_toggle', product_id=p.id) }}"><button class="btn btn--ghost btn--small" type="submit">{{ 'Desactivar sugerencias' if p.is_active else 'Activar sugerencias' }}</button></form>
-</section>
+  </div>
+</details>
 {% endfor %}
 
 {% if supplies_without_dose %}
