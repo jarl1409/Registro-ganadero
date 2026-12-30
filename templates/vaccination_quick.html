@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Vacunar · {{ animal.ear_tag }}{% endblock %}
+{% block body_class %}page-quick{% endblock %}
+
+{% block content %}
+<div class="quick-page">
+  <div class="breadcrumb quick-breadcrumb">
+    <a href="{{ url_for('animal_detail', animal_id=animal.id) }}#sanidad">{{ icon('arrow-left', 16) }} {{ animal.ear_tag }}{% if animal.name %} · {{ animal.name }}{% endif %}</a>
+    <span aria-hidden="true">/</span>
+    <span>Vacunar</span>
+  </div>
+
+  <header class="quick-head">
+    <span class="tag tag--xl">{{ animal.ear_tag }}</span>
+    <div class="quick-head__text">
+      <p class="eyebrow">Registro sanitario rápido</p>
+      <h1>{{ animal.name or 'Sin nombre' }}</h1>
+      <p class="quick-head__meta">
+        {% if last_vaccination %}
+        Última vacuna <strong>{{ last_vaccination.product }}</strong> · {{ last_vaccination.date|fecha }}
+        {% else %}
+        Sin vacunas previas
+        {% endif %}
+      </p>
+    </div>
+  </header>
+
+  <section class="card quick-card" aria-label="Registrar vacunación">
+    {% if errors %}
+    <div class="form-alert form-alert--small" role="alert">
+      {{ icon('alert', 16) }} Revisa los datos de la vacunación.
+    </div>
+    {% endif %}
+
+    <form class="quick-form" method="post" action="{{ url_for('vaccination_quick', animal_id=animal.id) }}" id="form-vacuna-rapida">
+      <div class="quick-meta">
+        <div class="quick-field quick-date{% if errors.get('date') %} has-error{% endif %}" data-quick-date data-today="{{ today_iso }}">
+          <span class="quick-field__label" id="vacuna-date-label">Fecha</span>
+          <input class="quick-date__input quick-control{% if errors.get('date') %} is-invalid{% endif %}" id="vacuna-date" name="date" type="date"
+                 value="{{ form.date }}" max="{{ today_iso }}" required data-quick-date-input
+                 aria-labelledby="vacuna-date-label"
+                 {% if errors.get('date') %}aria-invalid="true" aria-describedby="vacuna-date-error"{% endif %}>
+          <button class="quick-chip quick-date__chip" type="button" data-quick-date-toggle aria-controls="vacuna-date" aria-expanded="false">
+            {{ icon('calendar', 16) }}
+            <span data-quick-date-text>{% if form.date == today_iso %}Hoy{% else %}{{ form.date|fecha_corta if form.date else 'Elegir fecha' }}{% endif %}</span>
+            <span class="quick-chip__edit">Cambiar</span>
+          </button>
+        </div>
+        <p class="field-error" id="vacuna-date-error"{% if not errors.get('date') %} hidden{% endif %}>{{ errors.get('date', '') }}</p>
+
+        <div class="quick-field quick-operator" data-quick-operator>
+          <span class="quick-field__label" id="vacuna-operator-label">Operador</span>
+          <input class="quick-operator__input quick-control" id="vacuna-operator" name="operator" type="text" value="{{ form.operator }}" maxlength="100"
+                 autocomplete="name" placeholder="Tu nombre" aria-labelledby="vacuna-operator-label"
+                 data-operator-autofill data-quick-operator-input>
+          <button class="quick-chip quick-operator__chip" type="button" data-quick-operator-toggle aria-controls="vacuna-operator" aria-expanded="false">
+            <span data-quick-operator-name>{{ form.operator or 'Sin identificar' }}</span>
+            <span class="quick-chip__edit">Cambiar</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="vaccine-batch">
+        {% if errors.get('rows') %}<p class="field-error" role="alert">{{ errors.get('rows') }}</p>{% endif %}
+        <div class="sanitation-vaccines" data-vaccine-rows>
+          {% for row in rows %}
+          <div class="sanitation-vaccine" data-vaccine-row data-vaccine-block data-dose-weight="{{ dose_weight_kg }}">
+            <div class="sanitation-vaccine__head">
+              <span class="sanitation-vaccine__title">Vacuna {{ loop.index }}</span>
+              <button class="btn btn--ghost btn--small sanitation-remove" type="button" data-vaccine-remove{% if loop.length <= 1 %} hidden{% endif %}>{{ icon('trash', 15) }} Quitar</button>
+            </div>
+            <div class="field">
+              <label for="vacuna-product-{{ loop.index }}">Producto o vacuna <span class="req" aria-hidden="true">*</span></label>
+              {% set selected = namespace(found=false) %}
+              {% for supply in medicine_supplies %}{% if row.product == supply.name %}{% set selected.found = true %}{% endif %}{% endfor %}
+              <select id="vacuna-product-{{ loop.index }}" name="vaccine_product" data-product-input
+                      class="{% if row.errors.get('product') %}is-invalid{% endif %}"
+                      {% if row.errors.get('product') %}aria-invalid="true" aria-describedby="vacuna-product-error-{{ loop.index }}"{% endif %}>
+                <option value="" disabled{% if not selected.found %} selected{% endif %}>Selecciona un insumo de Medicina</option>
+                {% for supply in medicine_supplies %}<option value="{{ supply.name }}"{% if row.product == supply.name %} selected{% endif %}>{{ supply.name }} · {{ supply.unit }}</option>{% endfor %}
+              </select>
+              {% if row.errors.get('product') %}<p class="field-error" id="vacuna-product-error-{{ loop.index }}">{{ row.errors.get('product') }}</p>{% endif %}
+            </div>
+            <div class="field">
+              <label for="vacuna-next-{{ loop.index }}">Próxima dosis <span class="field-optional">opcional</span></label>
+              <input id="vacuna-next-{{ loop.index }}" name="vaccine_next_due" type="date" value="{{ row.next_due_date }}"
+                     class="{% if row.errors.get('next_due') %}is-invalid{% endif %}"
+                     {% if row.errors.get('next_due') %}aria-invalid="true" aria-describedby="vacuna-next-error-{{ loop.index }}"{% endif %}>
+              {% if row.errors.get('next_due') %}<p class="field-error" id="vacuna-next-error-{{ loop.index }}">{{ row.errors.get('next_due') }}</p>{% endif %}
+            </div>
+            <div class="sanitation-subgrid">
+              <div class="field" data-dose-field>
+                <label for="vacuna-dose-{{ loop.index }}">Dosis (ml) <span class="field-optional">opcional</span></label>
+                <input id="vacuna-dose-{{ loop.index }}" name="vaccine_dose" type="text" value="{{ row.dose }}" maxlength="80"
+                       autocomplete="off" inputmode="decimal" placeholder="Ej.: 2" data-dose-input>
+                <div class="dose-suggestions" data-dose-suggestions hidden></div>
+              </div>
+              <div class="field">
+                <label for="vacuna-lot-{{ loop.index }}">Lote <span class="field-optional">opcional</span></label>
+                <input id="vacuna-lot-{{ loop.index }}" name="vaccine_lot" type="text" value="{{ row.lot }}" maxlength="80"
+                       autocomplete="off" placeholder="Ej.: L-2026-04">
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <button class="btn btn--ghost btn--small sanitation-add" type="button" data-vaccine-add>{{ icon('plus', 16) }} Agregar otra vacuna</button>
+        <template data-vaccine-template>
+          <div class="sanitation-vaccine" data-vaccine-row data-vaccine-block data-dose-weight="{{ dose_weight_kg }}">
+            <div class="sanitation-vaccine__head">
+              <span class="sanitation-vaccine__title">Vacuna __INDEX__</span>
+              <button class="btn btn--ghost btn--small sanitation-remove" type="button" data-vaccine-remove>{{ icon('trash', 15) }} Quitar</button>
+            </div>
+            <div class="field">
+              <label for="vacuna-product-__INDEX__">Producto o vacuna <span class="req" aria-hidden="true">*</span></label>
+              <select id="vacuna-product-__INDEX__" name="vaccine_product" data-product-input>
+                <option value="" selected>Selecciona un insumo de Medicina</option>
+                {% for supply in medicine_supplies %}<option value="{{ supply.name }}">{{ supply.name }} · {{ supply.unit }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="vacuna-next-__INDEX__">Próxima dosis <span class="field-optional">opcional</span></label>
+              <input id="vacuna-next-__INDEX__" name="vaccine_next_due" type="date">
+            </div>
+            <div class="sanitation-subgrid">
+              <div class="field" data-dose-field>
+                <label for="vacuna-dose-__INDEX__">Dosis (ml) <span class="field-optional">opcional</span></label>
+                <input id="vacuna-dose-__INDEX__" name="vaccine_dose" type="text" maxlength="80" autocomplete="off" inputmode="decimal" placeholder="Ej.: 2" data-dose-input>
+                <div class="dose-suggestions" data-dose-suggestions hidden></div>
+              </div>
+              <div class="field">
+                <label for="vacuna-lot-__INDEX__">Lote <span class="field-optional">opcional</span></label>
+                <input id="vacuna-lot-__INDEX__" name="vaccine_lot" type="text" maxlength="80" autocomplete="off" placeholder="Ej.: L-2026-04">
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <details class="quick-more"{% if form.notes %} open{% endif %}>
+        <summary>{{ icon('pencil', 16) }} Agregar nota <span class="field-optional">opcional</span></summary>
+        <div class="field">
+          <label class="sr-only" for="vacuna-notes">Notas de la vacunación</label>
+          <textarea id="vacuna-notes" name="notes" rows="2" maxlength="1000" placeholder="Ej.: Refuerzo anual; revisar en el próximo manejo.">{{ form.notes }}</textarea>
+        </div>
+      </details>
+
+      <div class="quick-save">
+        <div class="quick-save__inner">
+          <button class="btn btn--primary quick-save__btn" type="submit">
+            <span class="quick-save__default">{{ icon('check-plain', 19) }} Guardar vacunación</span>
+            <span class="quick-save__loading">Guardando…</span>
+          </button>
+        </div>
+      </div>
+      <p class="form-hint">Puedes agregar varias vacunas en este mismo registro; cada una queda en el historial sanitario y en sus recordatorios.</p>
+    </form>
+  </section>
+</div>
+{% endblock %}

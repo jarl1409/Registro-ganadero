@@ -128,11 +128,15 @@ def test_create_animal_and_view_detail(client, add_animal):
         "28/12/2024",
         "Tranquila, buena madre.",
         "Animal registrado correctamente.",
-        "Registrar pesaje",
+        "Registrar peso",
         "Registrar vacunación",
         "Sin pesajes registrados",
     ]:
         assert text in html
+    assert f'href="/animales/{animal_id}/vacunar"' in html
+    assert f'href="/animales/{animal_id}/pesar"' in html
+    assert html.index("Indicadores del animal") < html.index("animal-quick-actions") < html.index('id="sanidad"')
+    assert html.index('id="sanidad"') < html.index('id="pesos"') < html.index("Curva de peso")
 
     listing = client.get("/animales")
     listing_html = body(listing)
@@ -381,8 +385,9 @@ def test_quick_weight_flow(client, add_animal):
     base = f"/animales/{animal_id}"
 
     detail_html = body(client.get(base))
-    assert "Registrar pesaje" in detail_html
+    assert "Registrar peso" in detail_html
     assert f"/animales/{animal_id}/pesar" in detail_html
+    assert "mobile-weigh-bar" not in detail_html
 
     listing = body(client.get("/animales"))
     assert "animal-cards" in listing
@@ -508,6 +513,122 @@ def test_quick_weight_flow(client, add_animal):
     assert "ok=peso_creado" in classic.headers["Location"]
     backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
     assert len(backup["pesajes"]) == 2
+
+
+def test_quick_vaccination_multiple_vaccines_and_validation(client, add_animal):
+    _ensure_medicine_supplies(client, "Fiebre aftosa", "Clostridial")
+    _create_supply(client, name="Sal mineral", category="Alimento", unit="kg")
+    animal = animal_id_from(add_animal("A-060", name="Nube"))
+    base = f"/animales/{animal}"
+
+    page = body(client.get(f"{base}/vacunar"))
+    assert "Registro sanitario rápido" in page
+    assert "Guardar vacunación" in page
+    assert "Agregar otra vacuna" in page
+    assert 'name="vaccine_product"' in page
+    assert 'option value="Fiebre aftosa"' in page
+    assert "Sal mineral" not in page
+
+    applied = offset_iso(-2)
+    due = offset_iso(20)
+    created = client.post(
+        f"{base}/vacunar",
+        data=MultiDict([
+            ("date", applied),
+            ("operator", "Ana"),
+            ("notes", "Jornada de vacunación"),
+            ("vaccine_product", "Fiebre aftosa"),
+            ("vaccine_dose", "2"),
+            ("vaccine_lot", "L-1"),
+            ("vaccine_next_due", due),
+            ("vaccine_product", "Clostridial"),
+            ("vaccine_dose", "3 ml"),
+            ("vaccine_lot", "L-2"),
+            ("vaccine_next_due", ""),
+            ("vaccine_product", ""),
+            ("vaccine_dose", ""),
+            ("vaccine_lot", ""),
+            ("vaccine_next_due", ""),
+        ]),
+    )
+    assert created.status_code == 302
+    location = created.headers["Location"]
+    assert "ok=vacunaciones_creadas" in location
+    assert location.endswith("#sanidad")
+    detail = body(client.get(location))
+    assert "Vacunaciones registradas." in detail
+    assert "Fiebre aftosa" in detail
+    assert "Clostridial" in detail
+
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    vaccinations = payload["vacunaciones"]
+    assert [v["product"] for v in vaccinations] == ["Fiebre aftosa", "Clostridial"]
+    assert [v["dose"] for v in vaccinations] == ["2 ml", "3 ml"]
+    assert [v["vaccine_lot"] for v in vaccinations] == ["L-1", "L-2"]
+    assert [v["next_due_date"] for v in vaccinations] == [due, None]
+    assert all(v["date"] == applied for v in vaccinations)
+    assert all(v["operator"] == "Ana" for v in vaccinations)
+    assert all(v["notes"] == "Jornada de vacunación" for v in vaccinations)
+    assert all(v.get("weight_id") is None for v in vaccinations)
+
+    empty = client.post(
+        f"{base}/vacunar",
+        data=MultiDict([
+            ("date", applied),
+            ("operator", "Ana"),
+            ("notes", ""),
+            ("vaccine_product", ""),
+            ("vaccine_dose", ""),
+            ("vaccine_lot", ""),
+            ("vaccine_next_due", ""),
+        ]),
+    )
+    assert empty.status_code == 422
+    assert "Agrega al menos una vacuna." in body(empty)
+
+    invalid = client.post(
+        f"{base}/vacunar",
+        data=MultiDict([
+            ("date", applied),
+            ("operator", "Luis"),
+            ("notes", "Revisar"),
+            ("vaccine_product", "Fiebre aftosa"),
+            ("vaccine_dose", "2"),
+            ("vaccine_lot", "L-9"),
+            ("vaccine_next_due", offset_iso(-10)),
+            ("vaccine_product", "Sal mineral"),
+            ("vaccine_dose", "1 ml"),
+            ("vaccine_lot", "L-10"),
+            ("vaccine_next_due", ""),
+        ]),
+    )
+    assert invalid.status_code == 422
+    invalid_html = body(invalid)
+    assert "La próxima dosis no puede ser anterior a la vacunación." in invalid_html
+    assert "Elige un insumo existente de categoría Medicina." in invalid_html
+    assert 'value="L-9"' in invalid_html
+    assert 'value="L-10"' in invalid_html
+    assert 'value="Luis"' in invalid_html
+    assert "Revisar" in invalid_html
+    assert invalid_html.count('name="vaccine_product"') >= 2
+
+    future = client.post(
+        f"{base}/vacunar",
+        data={
+            "date": offset_iso(1),
+            "operator": "Ana",
+            "notes": "",
+            "vaccine_product": "Clostridial",
+            "vaccine_dose": "",
+            "vaccine_lot": "",
+            "vaccine_next_due": "",
+        },
+    )
+    assert future.status_code == 422
+    assert "La fecha de vacunación no puede ser futura." in body(future)
+
+    payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
+    assert len(payload["vacunaciones"]) == 2
 
 
 def test_vaccination_flow_reminders_edit_and_delete(client, add_animal):
@@ -1644,7 +1765,13 @@ def test_quick_weight_renders_sanitation_component(client, add_animal):
     assert 'name="san_fly_bath"' in html
     assert 'name="san_vaccine_next_due"' in html
     detail = body(client.get(f"/animales/{animal_id}"))
-    assert "Plan de saneamiento" in detail
+    assert "Plan de saneamiento" not in detail
+    assert 'aria-labelledby="titulo-nuevo-pesaje"' not in detail
+    assert 'aria-labelledby="titulo-nueva-vacunacion"' not in detail
+    vaccinate = body(client.get(f"/animales/{animal_id}/vacunar"))
+    assert "Registro sanitario rápido" in vaccinate
+    assert 'name="vaccine_product"' in vaccinate
+    assert "Agregar otra vacuna" in vaccinate
     edit = body(client.get(f"/animales/{animal_id}/editar"))
     assert 'data-date-input' in edit
     assert "calendar" not in edit.lower() or "date-input__picker" in edit
@@ -1749,8 +1876,8 @@ def test_vaccination_selection_only_offers_medicine_supplies(client, add_animal)
     assert invalid.status_code == 422
     assert "categoría Medicina" in body(invalid)
 
-    detail = body(client.get(base))
-    assert '<select id="vacuna-product" name="product" required' in detail
+    detail = body(client.get(f"{base}/vacunar"))
+    assert 'name="vaccine_product" data-product-input' in detail
     assert 'option value="Fiebre aftosa"' in detail
     assert 'option value="Clostridial"' in detail
     assert "Sal mineral" not in detail
@@ -1859,7 +1986,7 @@ def test_sanitation_and_vaccination_save_names_case_insensitively(client, add_an
     assert updated["vacunaciones"][0]["product"] == "Delcinfox"
     assert updated["vacunaciones"][0]["dose"] == "4 ml"
     assert updated["saneamiento"][0]["vaccine_product"] == "Delcinfox"
-    detail = body(client.get(f"/animales/{animal}"))
+    detail = body(client.get(f"/animales/{animal}/vacunar"))
     assert 'option value="Delcinfox"' in detail
     assert 'option value="Ivermectina"' in detail
     assert "data-dose-weight=" in detail
@@ -1950,7 +2077,7 @@ def test_vaccination_forms_receive_weight_and_dose_hooks(client, add_animal):
             "notes": "",
         },
     )
-    detail = body(client.get(f"/animales/{animal}"))
+    detail = body(client.get(f"/animales/{animal}/vacunar"))
     assert 'data-vaccine-block data-dose-weight="129.5"' in detail
     assert 'data-dose-field' in detail
     assert 'data-dose-suggestions' in detail

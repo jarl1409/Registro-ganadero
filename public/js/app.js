@@ -388,6 +388,64 @@
     }
   }
 
+  function setupVaccineRows() {
+    var batches = document.querySelectorAll(".vaccine-batch");
+    for (var i = 0; i < batches.length; i += 1) {
+      (function (batch) {
+        var list = batch.querySelector("[data-vaccine-rows]");
+        var template = batch.querySelector("template[data-vaccine-template]");
+        var addButton = batch.querySelector("[data-vaccine-add]");
+        if (!list) {
+          return;
+        }
+        var nextIndex = list.querySelectorAll("[data-vaccine-row]").length + 1;
+
+        function refreshRows() {
+          var rows = list.querySelectorAll("[data-vaccine-row]");
+          for (var r = 0; r < rows.length; r += 1) {
+            var remove = rows[r].querySelector("[data-vaccine-remove]");
+            if (remove) {
+              remove.hidden = rows.length <= 1;
+            }
+            var title = rows[r].querySelector(".sanitation-vaccine__title");
+            if (title) {
+              title.textContent = "Vacuna " + (r + 1);
+            }
+          }
+        }
+
+        refreshRows();
+        list.addEventListener("click", function (event) {
+          var button = event.target.closest("[data-vaccine-remove]");
+          if (!button) {
+            return;
+          }
+          var row = button.closest("[data-vaccine-row]");
+          var rows = list.querySelectorAll("[data-vaccine-row]");
+          if (row && rows.length > 1) {
+            row.remove();
+            refreshRows();
+          }
+        });
+        if (addButton && template) {
+          addButton.addEventListener("click", function () {
+            var html = template.innerHTML.replace(/__INDEX__/g, String(nextIndex));
+            nextIndex += 1;
+            list.insertAdjacentHTML("beforeend", html);
+            refreshRows();
+            var added = list.lastElementChild;
+            var product = added
+              ? added.querySelector('select[name="vaccine_product"]')
+              : null;
+            if (product) {
+              product.focus();
+            }
+          });
+        }
+      })(batches[i]);
+    }
+  }
+
   function readProductCatalog() {
     var node = document.getElementById("catalogo-dosis");
     if (!node) {
@@ -2137,6 +2195,7 @@
     setupQuickDate();
     setupQuickOperator();
     setupSanitation();
+    setupVaccineRows();
     setupDoseSuggestions();
     setupQuickSubmit();
     setupNotices();

@@ -37,6 +37,7 @@ NOTICES_OK = {
     "peso_actualizado": "Pesaje actualizado.",
     "peso_eliminado": "Pesaje eliminado.",
     "vacunacion_creada": "Vacunación registrada.",
+    "vacunaciones_creadas": "Vacunaciones registradas.",
     "vacunacion_actualizada": "Vacunación actualizada.",
     "vacunacion_eliminada": "Vacunación eliminada.",
     "dosis_actualizada": "Fórmula de dosis actualizada.",
@@ -79,18 +80,6 @@ def _today_iso() -> str:
 
 def _default_weight_form() -> dict:
     return {"date": _today_iso(), "kg": "", "operator": "", "notes": "", "photo_url": ""}
-
-
-def _default_vaccination_form() -> dict:
-    return {
-        "date": _today_iso(),
-        "product": "",
-        "dose": "",
-        "vaccine_lot": "",
-        "operator": "",
-        "next_due_date": "",
-        "notes": "",
-    }
 
 
 def _empty_vaccine_form_row() -> dict:
@@ -1304,11 +1293,6 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
         "vaccinations": vaccinations,
         "alerts": alerts,
         "chart_data": chart_data,
-        "weight_form": _default_weight_form(),
-        "weight_errors": {},
-        "sanitation_form": _default_sanitation_form(),
-        "vaccination_form": _default_vaccination_form(),
-        "vaccination_errors": {},
         "medicine_supplies": _medicine_supplies(conn),
         "dose_catalog": _dose_catalog_payload(conn),
         "dose_weight_kg": metrics["last"]["kg"] if metrics["last"] else "",
@@ -1352,6 +1336,119 @@ def _quick_weight_context(
         "medicine_supplies": _medicine_supplies(conn),
         "dose_catalog": _dose_catalog_payload(conn),
     }
+
+
+def _empty_batch_vaccine_row() -> dict:
+    return {
+        "product": "",
+        "dose": "",
+        "lot": "",
+        "next_due_date": "",
+        "next_due_error": False,
+        "errors": {},
+    }
+
+
+def _quick_vaccination_context(
+    conn,
+    animal: dict,
+    *,
+    form: dict | None = None,
+    rows: list[dict] | None = None,
+    errors: dict | None = None,
+) -> dict:
+    last_vaccination = db.fetch_one(
+        conn,
+        """
+        SELECT * FROM vaccinations
+        WHERE animal_id = ?
+        ORDER BY date DESC, id DESC
+        LIMIT 1
+        """,
+        (animal["id"],),
+    )
+    latest_weight = db.fetch_one(
+        conn,
+        """
+        SELECT kg FROM weights
+        WHERE animal_id = ?
+        ORDER BY date DESC, id DESC
+        LIMIT 1
+        """,
+        (animal["id"],),
+    )
+    return {
+        "active": "animals",
+        "animal": animal,
+        "form": form or {"date": _today_iso(), "operator": "", "notes": ""},
+        "rows": rows if rows is not None else [_empty_batch_vaccine_row()],
+        "errors": errors or {},
+        "last_vaccination": last_vaccination,
+        "medicine_supplies": _medicine_supplies(conn),
+        "dose_catalog": _dose_catalog_payload(conn),
+        "dose_weight_kg": latest_weight["kg"] if latest_weight else "",
+    }
+
+
+def _store_new_vaccinations(
+    conn, animal_id: int, form
+) -> tuple[dict, dict, list[int]]:
+    """Valida y guarda varias vacunaciones en un mismo registro rápido."""
+    data, errors = domain.validate_vaccination_batch_form(form)
+    supplies = _medicine_supplies(conn)
+    valid_products = {
+        domain.normalize_product_key(supply.get("name")): supply.get("name")
+        for supply in supplies
+    }
+    active_rows: list[dict] = []
+    for index, row in enumerate(data["rows"]):
+        if not any(
+            (row.get(key) or "").strip()
+            for key in ("product", "dose", "lot", "next_due_date")
+        ):
+            continue
+        canonical = valid_products.get(
+            domain.normalize_product_key(row.get("product"))
+        )
+        if canonical:
+            row["product"] = canonical
+        else:
+            row["errors"]["product"] = (
+                "Elige un insumo existente de categoría Medicina."
+            )
+            errors[f"row_{index}_product"] = row["errors"]["product"]
+        active_rows.append(row)
+
+    new_ids: list[int] = []
+    if not errors and active_rows:
+        timestamp = domain.now_iso()
+        for row in active_rows:
+            new_ids.append(
+                db.execute_write(
+                    conn,
+                    """
+                    INSERT INTO vaccinations
+                        (animal_id, date, product, dose, vaccine_lot, operator,
+                         next_due_date, notes, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        animal_id,
+                        data["date"],
+                        row["product"],
+                        row["dose"],
+                        row["lot"],
+                        data["operator"],
+                        row["next_due_date"] or None,
+                        data["notes"],
+                        timestamp,
+                        timestamp,
+                    ),
+                )
+            )
+        if new_ids:
+            _sync_vaccination_movements(conn)
+    return data, errors, new_ids
 
 
 def _store_new_weight(
@@ -2174,14 +2271,14 @@ def create_app(test_config: dict | None = None) -> Flask:
         )
         if errors:
             form = {**data, "photo_url": ""}
-            context = _animal_detail_context(
+            context = _quick_weight_context(
                 conn,
                 animal,
-                weight_form=form,
+                form=form,
                 sanitation_form=sanitation,
-                weight_errors=errors,
+                errors=errors,
             )
-            return render_template("animal_detail.html", **context), 422
+            return render_template("weight_quick.html", **context), 422
         return redirect(
             url_for("animal_detail", animal_id=animal_id, ok="peso_creado") + "#pesos"
         )
@@ -2392,6 +2489,39 @@ def create_app(test_config: dict | None = None) -> Flask:
     # Vacunaciones
     # ------------------------------------------------------------------
 
+    @app.route("/animales/<int:animal_id>/vacunar", methods=["GET", "POST"])
+    def vaccination_quick(animal_id: int):
+        conn = _request_db()
+        animal = _animal_or_404(conn, animal_id)
+        if request.method == "POST":
+            data, errors, new_ids = _store_new_vaccinations(
+                conn, animal_id, request.form
+            )
+            if errors:
+                context = _quick_vaccination_context(
+                    conn,
+                    animal,
+                    form={
+                        "date": data["date"],
+                        "operator": data["operator"],
+                        "notes": data["notes"],
+                    },
+                    rows=data["rows"],
+                    errors=errors,
+                )
+                return render_template("vaccination_quick.html", **context), 422
+            ok_key = (
+                "vacunaciones_creadas"
+                if len(new_ids) > 1
+                else "vacunacion_creada"
+            )
+            return redirect(
+                url_for("animal_detail", animal_id=animal_id, ok=ok_key)
+                + "#sanidad"
+            )
+        context = _quick_vaccination_context(conn, animal)
+        return render_template("vaccination_quick.html", **context)
+
     @app.post("/animales/<int:animal_id>/vacunaciones")
     def vaccination_create(animal_id: int):
         conn = _request_db()
@@ -2425,10 +2555,30 @@ def create_app(test_config: dict | None = None) -> Flask:
             )
             _sync_vaccination_movements(conn)
         if errors:
-            context = _animal_detail_context(
-                conn, animal, vaccination_form=data, vaccination_errors=errors
+            row = {
+                "product": data["product"],
+                "dose": data["dose"],
+                "lot": data["vaccine_lot"],
+                "next_due_date": data["next_due_date"],
+                "next_due_error": bool(errors.get("next_due_date")),
+                "errors": {},
+            }
+            if errors.get("product"):
+                row["errors"]["product"] = errors["product"]
+            if errors.get("next_due_date"):
+                row["errors"]["next_due"] = errors["next_due_date"]
+            context = _quick_vaccination_context(
+                conn,
+                animal,
+                form={
+                    "date": data["date"],
+                    "operator": data["operator"],
+                    "notes": data["notes"],
+                },
+                rows=[row],
+                errors=errors,
             )
-            return render_template("animal_detail.html", **context), 422
+            return render_template("vaccination_quick.html", **context), 422
         return redirect(
             url_for("animal_detail", animal_id=animal_id, ok="vacunacion_creada")
             + "#sanidad"

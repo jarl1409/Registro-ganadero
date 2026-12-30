@@ -674,6 +674,19 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   margin-bottom: 4px;
 }
 
+.animal-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.animal-quick-actions .btn {
+  flex: 1 1 220px;
+  min-height: 48px;
+  justify-content: center;
+}
+
 .stat-card {
   position: relative;
   padding: 17px 18px 16px;
@@ -3122,10 +3135,6 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
    Pesaje rápido
    -------------------------------------------------------------------------- */
 
-.mobile-weigh-bar {
-  display: none;
-}
-
 .quick-page {
   width: min(100%, 620px);
   margin-inline: auto;
@@ -4223,33 +4232,6 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
     height: auto;
     padding: 8px 10px;
     font-size: 2.35rem;
-  }
-
-  .mobile-weigh-bar {
-    display: block;
-    position: fixed;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 40;
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line);
-    background: rgba(247, 251, 251, 0.95);
-    backdrop-filter: blur(10px);
-  }
-
-  .mobile-weigh-bar .btn {
-    width: 100%;
-    min-height: 50px;
-    font-size: 0.95rem;
-  }
-
-  .page-animal-detail .main {
-    padding-bottom: 140px;
-  }
-
-  .page-animal-detail .footer {
-    padding-bottom: calc(104px + env(safe-area-inset-bottom));
   }
 
   .search {

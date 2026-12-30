@@ -963,6 +963,96 @@ def validate_vaccination_form(form: dict) -> tuple[dict, dict]:
     return data, errors
 
 
+def validate_vaccination_batch_form(form: dict) -> tuple[dict, dict]:
+    """Registro rápido con varias vacunas bajo una misma fecha y operador.
+
+    Los campos por vacuna se envían repetidos: vaccine_product, vaccine_dose,
+    vaccine_lot y vaccine_next_due.
+    """
+    data = {
+        "date": clean_line(form.get("date"), 10),
+        "operator": clean_line(form.get("operator"), 100),
+        "notes": clean_block(form.get("notes"), 1000),
+        "rows": [],
+    }
+    errors: dict[str, str] = {}
+
+    applied = None
+    if not data["date"]:
+        errors["date"] = "La fecha es obligatoria."
+    else:
+        applied = parse_date(data["date"])
+        if applied is None:
+            errors["date"] = "Usa una fecha válida."
+        elif applied > date.today():
+            errors["date"] = "La fecha de vacunación no puede ser futura."
+        else:
+            data["date"] = applied.isoformat()
+
+    products = [clean_line(value, 120) for value in _form_values(form, "vaccine_product")]
+    doses = [normalize_dose(value) for value in _form_values(form, "vaccine_dose")]
+    lots = [clean_line(value, 80) for value in _form_values(form, "vaccine_lot")]
+    next_dues = [
+        clean_line(value, 20) for value in _form_values(form, "vaccine_next_due")
+    ]
+    row_count = max(len(products), len(doses), len(lots), len(next_dues), 1)
+    rows: list[dict] = []
+    has_content = False
+
+    for index in range(row_count):
+        product = products[index] if index < len(products) else ""
+        dose = doses[index] if index < len(doses) else ""
+        lot = lots[index] if index < len(lots) else ""
+        due_raw = next_dues[index] if index < len(next_dues) else ""
+        row = {
+            "product": product,
+            "dose": dose,
+            "lot": lot,
+            "next_due_date": due_raw,
+            "next_due_error": False,
+            "errors": {},
+        }
+        if not any((product, dose, lot, due_raw)):
+            rows.append(row)
+            continue
+        has_content = True
+        if not product:
+            row["errors"]["product"] = "El producto o vacuna es obligatorio."
+            errors[f"row_{index}_product"] = row["errors"]["product"]
+        if due_raw:
+            due = parse_input_date(due_raw)
+            if due is None:
+                row["errors"]["next_due"] = "Usa una fecha válida."
+            elif applied is not None and due < applied:
+                row["errors"]["next_due"] = (
+                    "La próxima dosis no puede ser anterior a la vacunación."
+                )
+            else:
+                row["next_due_date"] = due.isoformat()
+            if row["errors"].get("next_due"):
+                row["next_due_error"] = True
+                errors[f"row_{index}_next_due"] = row["errors"]["next_due"]
+        rows.append(row)
+
+    if not has_content:
+        rows = [
+            {
+                "product": "",
+                "dose": "",
+                "lot": "",
+                "next_due_date": "",
+                "next_due_error": False,
+                "errors": {},
+            }
+        ]
+        errors["rows"] = "Agrega al menos una vacuna."
+    data["rows"] = rows
+
+    if not errors:
+        data["operator"] = _operator(data["operator"])
+    return data, errors
+
+
 
 # ---------------------------------------------------------------------------
 # Insumos: categorías, unidades, presentaciones, movimientos y costos
