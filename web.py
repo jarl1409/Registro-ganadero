@@ -3604,7 +3604,12 @@ def create_app(test_config: dict | None = None) -> Flask:
             "saneamiento": db.fetch_all(
                 conn, "SELECT * FROM weight_sanitation ORDER BY id"
             ),
-            "insumos": db.fetch_all(conn, "SELECT * FROM supplies ORDER BY id"),
+            "insumos": db.fetch_all(
+                conn,
+                """SELECT id, name, category, unit, min_stock, formula_type, dose_ml,
+                          per_kg, options, rounding, notes, created_at, updated_at
+                   FROM supplies ORDER BY id""",
+            ),
             "insumos_presentaciones": db.fetch_all(
                 conn, "SELECT * FROM supply_presentations ORDER BY id"
             ),

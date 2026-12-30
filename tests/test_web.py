@@ -2087,6 +2087,7 @@ def test_supply_create_list_filters_and_low_stock_alert(client):
     assert supply["name"] == "Sal mineral"
     assert supply["category"] == "Alimento"
     assert supply["unit"] == "kg"
+    assert "formula_type" in supply and "product_id" not in supply
     assert backup["insumos_movimientos"][0]["kind"] == "apertura"
     assert backup["insumos_movimientos"][0]["quantity"] == 25.0
     assert backup["insumos_movimientos"][0]["total_cost"] == 50000.0
