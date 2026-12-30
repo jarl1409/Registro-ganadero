@@ -88,5 +88,28 @@
 
   {% block scripts %}{% endblock %}
   <script src="{{ static_asset('js/app.js') }}" defer></script>
+  <dialog class="photo-dialog" id="photo-dialog" aria-labelledby="photo-dialog-caption">
+    <div class="photo-dialog__top">
+      <div class="photo-dialog__zoom" role="group" aria-label="Controles de zoom de la foto">
+        <button class="photo-dialog__control" type="button" data-photo-zoom-out aria-label="Alejar">−</button>
+        <output class="photo-dialog__zoom-level" data-photo-zoom-level aria-live="polite">100%</output>
+        <button class="photo-dialog__control" type="button" data-photo-zoom-in aria-label="Acercar">+</button>
+        <button class="photo-dialog__reset" type="button" data-photo-zoom-reset>Ajustar</button>
+      </div>
+      <form method="dialog" class="photo-dialog__close">
+        <button class="photo-dialog__control photo-dialog__close-button" type="submit">Cerrar</button>
+      </form>
+    </div>
+    <figure class="photo-dialog__figure">
+      <div class="photo-dialog__viewport" data-photo-dialog-viewport>
+        <img alt="" data-photo-dialog-img>
+      </div>
+      <figcaption id="photo-dialog-caption">
+        <span data-photo-dialog-caption></span>
+        <span class="photo-dialog__hint">Usa + y − para ampliar sin cambiar el zoom de la página.</span>
+        <a data-photo-dialog-link href="#" target="_blank" rel="noopener">Abrir original</a>
+      </figcaption>
+    </figure>
+  </dialog>
 </body>
 </html>

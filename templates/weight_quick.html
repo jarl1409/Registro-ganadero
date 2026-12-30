@@ -59,7 +59,7 @@
     </div>
     {% if saved_weight.photo_url %}
     <div class="quick-success__photo">
-      <img src="{{ saved_weight.photo_url }}" alt="Foto del pesaje del {{ saved_weight.date|fecha }}" loading="lazy">
+      <img src="{{ saved_weight.photo_url }}" alt="Foto del pesaje del {{ saved_weight.date|fecha }}" loading="lazy" data-photo-open>
     </div>
     {% endif %}
     {% if pending_animals %}
@@ -164,7 +164,7 @@
         </div>
         <span class="photo-picker__status" data-photo-status aria-live="polite"></span>
         <div class="photo-preview quick-photo__preview" data-photo-preview-wrap hidden>
-          <img alt="Vista previa de la foto del pesaje" data-photo-preview>
+          <img alt="Vista previa de la foto del pesaje" data-photo-preview data-photo-open>
         </div>
         <p class="field-error" id="peso-photo-error" data-quick-error="photo"{% if not errors.photo %} hidden{% endif %}>{{ errors.photo }}</p>
       </div>

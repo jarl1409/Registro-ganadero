@@ -160,7 +160,7 @@
     </div>
     <span class="photo-picker__status" data-photo-status aria-live="polite"></span>
     <div class="photo-preview" data-photo-preview-wrap {% if not form.photo_url %}hidden{% endif %}>
-      <img {% if form.photo_url %}src="{{ form.photo_url }}"{% endif %} alt="Foto de la factura" data-photo-preview>
+      <img {% if form.photo_url %}src="{{ form.photo_url }}"{% endif %} alt="Foto de la factura" data-photo-preview data-photo-open>
     </div>
     {% if errors.photo %}<p class="field-error" id="compra-photo-error">{{ errors.photo }}</p>{% endif %}
     {% if form.photo_url %}

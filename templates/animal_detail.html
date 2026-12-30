@@ -197,7 +197,7 @@
           </li>
           {% endfor %}
         </ol>
-        <p class="gallery-hint">{{ icon('info', 15) }} Toca una foto para verla en grande.</p>
+        <p class="gallery-hint">{{ icon('info', 15) }} Toca una foto y usa + o − para ampliarla sin cambiar el zoom de la página.</p>
       </div>
       {% endif %}
 
@@ -349,7 +349,7 @@
           </div>
           <span class="photo-picker__status" data-photo-status aria-live="polite"></span>
           <div class="photo-preview" data-photo-preview-wrap hidden>
-            <img alt="Vista previa de la foto del pesaje" data-photo-preview>
+            <img alt="Vista previa de la foto del pesaje" data-photo-preview data-photo-open>
           </div>
           {% if weight_errors.photo %}<p class="field-error" id="peso-photo-error">{{ weight_errors.photo }}</p>{% endif %}
           <p class="field-help">Se reduce en tu teléfono a máx. 1280 px y ~250 KB antes de subirla.</p>
@@ -509,18 +509,6 @@
   <a class="btn btn--primary" href="{{ url_for('weight_quick', animal_id=animal.id) }}">{{ icon('weight', 19) }} Registrar pesaje</a>
 </div>
 
-<dialog class="photo-dialog" id="photo-dialog" aria-labelledby="photo-dialog-caption">
-  <figure class="photo-dialog__figure">
-    <img alt="" data-photo-dialog-img>
-    <figcaption id="photo-dialog-caption">
-      <span data-photo-dialog-caption></span>
-      <a data-photo-dialog-link href="#" target="_blank" rel="noopener">Abrir original</a>
-    </figcaption>
-  </figure>
-  <form method="dialog" class="photo-dialog__close">
-    <button class="icon-btn" type="submit" aria-label="Cerrar foto" title="Cerrar">{{ icon('x', 18) }}</button>
-  </form>
-</dialog>
 {% endblock %}
 
 {% block scripts %}

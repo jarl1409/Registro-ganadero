@@ -1661,21 +1661,82 @@
       return;
     }
     var img = dialog.querySelector("[data-photo-dialog-img]");
+    var viewport = dialog.querySelector("[data-photo-dialog-viewport]");
     var caption = dialog.querySelector("[data-photo-dialog-caption]");
     var link = dialog.querySelector("[data-photo-dialog-link]");
+    var zoomOut = dialog.querySelector("[data-photo-zoom-out]");
+    var zoomIn = dialog.querySelector("[data-photo-zoom-in]");
+    var zoomReset = dialog.querySelector("[data-photo-zoom-reset]");
+    var zoomLevel = dialog.querySelector("[data-photo-zoom-level]");
     var triggers = document.querySelectorAll("[data-photo-open]");
+    var zoom = 1;
+    var maxZoom = 4;
+
+    function updateZoom() {
+      if (!img || !viewport || !img.naturalWidth || !img.naturalHeight) {
+        return;
+      }
+      var availableWidth = Math.max(120, viewport.clientWidth - 16);
+      var availableHeight = Math.max(120, viewport.clientHeight - 16);
+      var fit = Math.min(
+        availableWidth / img.naturalWidth,
+        availableHeight / img.naturalHeight,
+        1
+      );
+      var fitWidth = img.naturalWidth * fit;
+      img.style.width = Math.round(fitWidth * zoom) + "px";
+      if (zoomLevel) {
+        zoomLevel.textContent = Math.round(zoom * 100) + "%";
+      }
+      if (zoomOut) {
+        zoomOut.disabled = zoom <= 1;
+      }
+      if (zoomIn) {
+        zoomIn.disabled = zoom >= maxZoom;
+      }
+      img.style.cursor = zoom > 1 ? "zoom-out" : "zoom-in";
+    }
+
+    function setZoom(nextZoom) {
+      if (!img || !viewport || !img.naturalWidth) {
+        return;
+      }
+      var focalX = (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(1, img.offsetWidth);
+      var focalY = (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(1, img.offsetHeight);
+      zoom = Math.max(1, Math.min(maxZoom, nextZoom));
+      updateZoom();
+      viewport.scrollLeft = Math.max(0, focalX * img.offsetWidth - viewport.clientWidth / 2);
+      viewport.scrollTop = Math.max(0, focalY * img.offsetHeight - viewport.clientHeight / 2);
+    }
+
+    function resetZoom() {
+      zoom = 1;
+      updateZoom();
+      if (viewport) {
+        viewport.scrollLeft = 0;
+        viewport.scrollTop = 0;
+      }
+    }
 
     for (var i = 0; i < triggers.length; i += 1) {
       triggers[i].addEventListener("click", function (event) {
         var trigger = event.currentTarget;
-        var url = trigger.getAttribute("href") || "";
+        var url =
+          trigger.getAttribute("href") ||
+          trigger.currentSrc ||
+          trigger.getAttribute("src") ||
+          "";
         if (!url || !img) {
           return;
         }
         event.preventDefault();
-        var text = trigger.getAttribute("data-caption") || "";
+        var text =
+          trigger.getAttribute("data-caption") ||
+          trigger.getAttribute("alt") ||
+          "Foto ampliada";
+        zoom = 1;
         img.src = url;
-        img.alt = text ? "Foto del animal: " + text : "Foto del animal";
+        img.alt = text;
         if (caption) {
           caption.textContent = text;
         }
@@ -1683,8 +1744,43 @@
           link.href = url;
         }
         dialog.showModal();
+        if (img.complete) {
+          updateZoom();
+        }
       });
     }
+
+    if (img) {
+      img.addEventListener("load", updateZoom);
+      img.addEventListener("dblclick", function () {
+        setZoom(zoom > 1 ? 1 : 2);
+      });
+    }
+    if (zoomOut) {
+      zoomOut.addEventListener("click", function () {
+        setZoom(zoom - 0.25);
+      });
+    }
+    if (zoomIn) {
+      zoomIn.addEventListener("click", function () {
+        setZoom(zoom + 0.25);
+      });
+    }
+    if (zoomReset) {
+      zoomReset.addEventListener("click", resetZoom);
+    }
+    dialog.addEventListener("keydown", function (event) {
+      if (event.key === "+" || event.key === "=") {
+        event.preventDefault();
+        setZoom(zoom + 0.25);
+      } else if (event.key === "-") {
+        event.preventDefault();
+        setZoom(zoom - 0.25);
+      } else if (event.key === "0") {
+        event.preventDefault();
+        resetZoom();
+      }
+    });
 
     dialog.addEventListener("click", function (event) {
       if (event.target === dialog) {
@@ -1694,6 +1790,13 @@
     dialog.addEventListener("close", function () {
       if (img) {
         img.removeAttribute("src");
+        img.style.removeProperty("width");
+      }
+      resetZoom();
+    });
+    window.addEventListener("resize", function () {
+      if (dialog.open) {
+        updateZoom();
       }
     });
   }

@@ -67,39 +67,44 @@
       <h2 id="titulo-lineas">Líneas de la compra</h2>
     </div>
   </div>
-  <div class="table-wrap">
-    <table class="table records-table responsive-table purchase-items-table">
-      <thead>
-        <tr>
-          <th scope="col">Insumo</th>
-          <th scope="col">Presentación</th>
-          <th scope="col">Cantidad</th>
-          <th scope="col">Equivale a</th>
-          <th scope="col">Costo unitario</th>
-          <th scope="col">Subtotal</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for item in items %}
-        <tr>
-          <td data-label="Insumo"><a href="{{ url_for('insumo_detail', supply_id=item.supply_id) }}">{{ item.supply_name }}</a></td>
-          <td data-label="Presentación">{{ item.presentation_name or 'Unidad base' }}{% if item.presentation_name %} <small class="muted">(× {{ item.unit_factor|num(2) }})</small>{% endif %}</td>
-          <td data-label="Cantidad">{{ item.quantity|num(2) }}</td>
-          <td data-label="Equivale a">{{ item.base_quantity|num(2) }} {{ item.supply_unit }}</td>
-          <td data-label="Costo unitario">{{ item.unit_cost|num(2) }}</td>
-          <td data-label="Subtotal">{{ item.line_cost|num(2) }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-      <tfoot>
-        <tr>
-          <th colspan="5" scope="row">Total de las líneas</th>
-          <td><strong>{{ computed_total|num(2) }}</strong></td>
-        </tr>
-      </tfoot>
-    </table>
-  </div>
-  <p class="purchase-lines-total">Total de las líneas: <strong>{{ computed_total|num(2) }}</strong></p>
+  <ul class="purchase-item-list" aria-label="Insumos incluidos en la compra">
+    {% for item in items %}
+    <li>
+      <article class="purchase-item-card">
+        <div class="purchase-item-card__top">
+          <div class="purchase-item-card__identity">
+            <h3><a href="{{ url_for('insumo_detail', supply_id=item.supply_id) }}">{{ item.supply_name }}</a></h3>
+            <span>{{ item.presentation_name or 'Unidad base' }}{% if item.presentation_name %} · {{ item.unit_factor|num(2) }} {{ item.supply_unit }} por presentación{% endif %}</span>
+          </div>
+          <p class="purchase-item-card__total">
+            <span>Total de esta línea</span>
+            <strong>{{ item.line_cost|num(2) }}</strong>
+          </p>
+        </div>
+        <dl class="purchase-item-card__metrics">
+          <div>
+            <dt>Cantidad comprada</dt>
+            <dd>{{ item.quantity|num(2) }}{% if item.presentation_name %} {{ item.presentation_name }}{% else %} {{ item.supply_unit }}{% endif %}</dd>
+          </div>
+          <div>
+            <dt>Contenido total</dt>
+            <dd>{{ item.base_quantity|num(2) }} {{ item.supply_unit }}</dd>
+          </div>
+          <div>
+            <dt>{% if item.presentation_name %}Precio por presentación{% else %}Costo por {{ item.supply_unit }}{% endif %}</dt>
+            <dd>{{ item.unit_cost|num(2) }}</dd>
+          </div>
+          {% if item.presentation_name %}
+          <div>
+            <dt>Costo por {{ item.supply_unit }}</dt>
+            <dd>{% if item.base_quantity > 0 %}{{ (item.line_cost / item.base_quantity)|num(2) }}{% else %}—{% endif %}</dd>
+          </div>
+          {% endif %}
+        </dl>
+      </article>
+    </li>
+    {% endfor %}
+  </ul>
 </section>
 
 {% if purchase.photo_url %}
@@ -110,9 +115,10 @@
       <h2 id="titulo-foto">Foto de la factura</h2>
     </div>
   </div>
-  <a class="invoice-photo" href="{{ purchase.photo_url }}" target="_blank" rel="noopener">
+  <a class="invoice-photo" href="{{ purchase.photo_url }}" target="_blank" rel="noopener" data-photo-open data-caption="Foto de factura del {{ purchase.date|fecha }}">
     <img src="{{ purchase.photo_url }}" alt="Foto de la factura del {{ purchase.date|fecha }}" loading="lazy">
   </a>
+  <p class="photo-zoom-hint">Toca la factura y usa + o − para acercarla sin ampliar la página.</p>
 </section>
 {% endif %}
 {% endblock %}
