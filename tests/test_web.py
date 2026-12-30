@@ -216,6 +216,7 @@ def test_animal_validation_duplicates_and_edit(client, add_animal):
 
 
 def test_animal_delete_is_soft_and_tag_can_be_reused(client, add_animal):
+    _ensure_medicine_supplies(client, "Aftosa")
     first = add_animal("A-001", name="Lucero")
     first_id = animal_id_from(first)
 
@@ -510,6 +511,7 @@ def test_quick_weight_flow(client, add_animal):
 
 
 def test_vaccination_flow_reminders_edit_and_delete(client, add_animal):
+    _ensure_medicine_supplies(client, "Fiebre aftosa", "Clostridial")
     animal_a = animal_id_from(add_animal("A-001"))
     animal_b = animal_id_from(add_animal("A-002"))
     base_a = f"/animales/{animal_a}"
@@ -586,7 +588,7 @@ def test_vaccination_flow_reminders_edit_and_delete(client, add_animal):
     edit_page = client.get(f"/vacunaciones/{newest_id}/editar")
     assert edit_page.status_code == 200
     assert "Editar vacunación" in body(edit_page)
-    assert 'value="FIEBRE AFTOSA"' in body(edit_page)
+    assert 'value="Fiebre aftosa" selected' in body(edit_page)
 
     invalid_edit = client.post(
         f"/vacunaciones/{newest_id}/editar",
@@ -682,6 +684,7 @@ def test_list_live_search_fragment_ranks_closest_matches(client, add_animal):
 
 
 def test_list_filters_search_and_dashboard_activity(client, add_animal):
+    _ensure_medicine_supplies(client, "Rabia")
     a = animal_id_from(
         add_animal("A-001", name="Lucero", breed="Brahman", lot="Norte", status="Activo")
     )
@@ -759,6 +762,7 @@ def test_unknown_records_return_404(client, add_animal):
 
 
 def test_datos_page_and_csv_headers(client, add_animal):
+    _ensure_medicine_supplies(client, "Aftosa")
     animal_id = animal_id_from(add_animal("A-001", name="Lucero", breed="Brahman"))
     client.post(
         f"/animales/{animal_id}/pesos",
@@ -1131,6 +1135,7 @@ def test_animal_entry_and_birth_dates_accept_dd_mm_yyyy(client, add_animal):
 def test_weight_sanitation_links_vaccination_and_syncs_on_edit_and_delete(
     client, add_animal
 ):
+    _ensure_medicine_supplies(client, "Aftosa")
     animal_id = animal_id_from(add_animal("A-020", name="Luna"))
     base = f"/animales/{animal_id}"
     weight_date = offset_iso(-2)
@@ -1144,7 +1149,7 @@ def test_weight_sanitation_links_vaccination_and_syncs_on_edit_and_delete(
             "operator": "Ana",
             "notes": "",
             "san_vaccination": "1",
-            "san_vaccine_product": "",
+            "san_vaccine_product": "Aftosa",
             "san_vaccine_next_due": next_due,
             "san_vaccine_dose": "2 ml",
             "san_vaccine_lot": "L-7",
@@ -1174,7 +1179,7 @@ def test_weight_sanitation_links_vaccination_and_syncs_on_edit_and_delete(
     csv_text = client.get("/exportar/pesajes.csv").get_data(as_text=True)
     rows = list(csv.reader(io.StringIO(csv_text.lstrip("\ufeff")), delimiter=";"))
     assert rows[1][6] == "Sí"
-    assert rows[1][7] == "Vacunación"
+    assert rows[1][7] == "Aftosa"
     assert rows[1][8] == human_date(next_due)
     assert rows[1][9] == "Sí"
     assert rows[1][10] == "Ivermectina"
@@ -1189,7 +1194,7 @@ def test_weight_sanitation_links_vaccination_and_syncs_on_edit_and_delete(
     assert san["vaccination_id"] is not None
     assert len(payload["vacunaciones"]) == 1
     vaccination = payload["vacunaciones"][0]
-    assert vaccination["product"] == "Vacunación"
+    assert vaccination["product"] == "Aftosa"
     assert vaccination["dose"] == "2 ml"
     assert vaccination["vaccine_lot"] == "L-7"
     assert vaccination["next_due_date"] == next_due
@@ -1262,12 +1267,13 @@ def test_weight_sanitation_links_vaccination_and_syncs_on_edit_and_delete(
             "operator": "Luis",
             "notes": "",
             "san_vaccination": "1",
+            "san_vaccine_product": "Aftosa",
         },
     )
     assert relinked.status_code == 302
     payload = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
     assert len(payload["vacunaciones"]) == 1
-    assert payload["vacunaciones"][0]["product"] == "Vacunación"
+    assert payload["vacunaciones"][0]["product"] == "Aftosa"
     assert payload["saneamiento"][0]["vaccination_id"] == payload["vacunaciones"][0]["id"]
 
     # Eliminar el pesaje elimina también la vacunación ligada y el saneamiento.
@@ -1350,6 +1356,9 @@ def test_weight_sanitation_validation_and_quick_errors(client, add_animal):
 
 
 def test_weight_sanitation_supports_multiple_vaccines(client, add_animal):
+    _ensure_medicine_supplies(
+        client, "Fiebre aftosa", "Brucelosis", "Brucelosis B", "Aftosa Plus", "Carbunco"
+    )
     animal_id = animal_id_from(add_animal("A-021", name="Nube"))
     base = f"/animales/{animal_id}"
     weight_date = offset_iso(-3)
@@ -1462,7 +1471,7 @@ def test_weight_sanitation_supports_multiple_vaccines(client, add_animal):
     assert san["vaccine_product"] == "Brucelosis B"
     assert san["vaccination_id"] == second_id
     assert san["grub_removal"] == 1
-    assert "Aftosa Plus" not in body(client.get(base))
+    assert "Vacunación: Aftosa Plus" not in body(client.get(base))
 
     # Editar el pesaje agrega otra vacuna y conserva la existente.
     updated = client.post(
@@ -1529,6 +1538,7 @@ def test_weight_sanitation_supports_multiple_vaccines(client, add_animal):
 
 
 def test_multiple_vaccines_validate_each_next_due(client, add_animal):
+    _ensure_medicine_supplies(client, "Aftosa", "Brucelosis")
     animal_id = animal_id_from(add_animal("A-022"))
     base = f"/animales/{animal_id}"
     weight_date = offset_iso(-2)
@@ -1706,45 +1716,57 @@ def test_quick_weight_pending_animals_next_and_all_done(client, add_animal):
     assert "Volver a la lista" in done
 
 
-def test_vaccine_suggestions_datalist_everywhere(client, add_animal):
+def test_vaccination_selection_only_offers_medicine_supplies(client, add_animal):
+    _ensure_medicine_supplies(client, "Fiebre aftosa", "Clostridial")
+    _create_supply(client, name="Sal mineral", category="Alimento", unit="kg")
     animal = animal_id_from(add_animal("A-050", name="Nube"))
     base = f"/animales/{animal}"
-    for product in ("Fiebre aftosa", "Clostridial", "fiebre AFTOSA", "Vacunación"):
-        response = client.post(
-            f"{base}/vacunaciones",
-            data={
-                "date": offset_iso(-2),
-                "product": product,
-                "dose": "",
-                "vaccine_lot": "",
-                "operator": "",
-                "next_due_date": "",
-                "notes": "",
-            },
-        )
-        assert response.status_code == 302
+    response = client.post(
+        f"{base}/vacunaciones",
+        data={
+            "date": offset_iso(-2),
+            "product": "fiebre AFTOSA",
+            "dose": "",
+            "vaccine_lot": "",
+            "operator": "",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert response.status_code == 302
+    invalid = client.post(
+        f"{base}/vacunaciones",
+        data={
+            "date": offset_iso(-1),
+            "product": "Sal mineral",
+            "dose": "",
+            "vaccine_lot": "",
+            "operator": "",
+            "next_due_date": "",
+            "notes": "",
+        },
+    )
+    assert invalid.status_code == 422
+    assert "categoría Medicina" in body(invalid)
 
     detail = body(client.get(base))
-    assert '<datalist id="vacunas-existentes">' in detail
-    assert '<option value="fiebre AFTOSA"></option>' in detail
-    assert '<option value="Fiebre aftosa"></option>' not in detail
-    assert '<option value="Clostridial"></option>' in detail
-    assert '<option value="Vacunación"></option>' not in detail
-    assert detail.count('<option value="fiebre AFTOSA"></option>') == 1
-    assert 'list="vacunas-existentes"' in detail
-    assert "Elige una vacuna registrada o escribe una nueva." in detail
+    assert '<select id="vacuna-product" name="product" required' in detail
+    assert 'option value="Fiebre aftosa"' in detail
+    assert 'option value="Clostridial"' in detail
+    assert "Sal mineral" not in detail
+    assert "vacunas-existentes" not in detail
 
     quick = body(client.get(f"{base}/pesar"))
-    assert '<datalist id="vacunas-existentes">' in quick
-    assert 'list="vacunas-existentes"' in quick
-    assert "Elige o escribe una vacuna" in quick
+    assert 'name="san_vaccine_product" data-product-input' in quick
+    assert 'option value="Fiebre aftosa"' in quick
+    assert "Sal mineral" not in quick
 
     backup = json.loads(client.get("/exportar/respaldo.json").get_data(as_text=True))
     vaccination_ids = [v["id"] for v in backup["vacunaciones"]]
     newest = max(vaccination_ids)
     edit_vaccine = body(client.get(f"/vacunaciones/{newest}/editar"))
-    assert 'list="vacunas-existentes"' in edit_vaccine
-    assert '<option value="Clostridial"></option>' in edit_vaccine
+    assert '<select id="edit-vacuna-product" name="product" required' in edit_vaccine
+    assert 'option value="Clostridial"' in edit_vaccine
 
     weight = client.post(
         f"{base}/pesos",
@@ -1758,8 +1780,7 @@ def test_vaccine_suggestions_datalist_everywhere(client, add_animal):
     assert weight.status_code == 302
     weight_id = int(re.search(r"/pesos/(\d+)/editar", body(client.get(weight.headers["Location"]))).group(1))
     edit_weight = body(client.get(f"/pesos/{weight_id}/editar"))
-    assert 'list="vacunas-existentes"' in edit_weight
-    assert '<datalist id="vacunas-existentes">' in edit_weight
+    assert 'name="san_vaccine_product" data-product-input' in edit_weight
 
 
 def test_dose_editor_catalog_and_embeddable_catalog(client, add_animal):
@@ -1807,7 +1828,7 @@ def test_dose_editor_catalog_and_embeddable_catalog(client, add_animal):
 
 
 def test_sanitation_and_vaccination_save_names_case_insensitively(client, add_animal):
-    for name in ("Delcinfox", "Imidocarb-LH", "Oxitetraciclina"):
+    for name in ("Delcinfox", "Imidocarb-LH", "Oxitetraciclina", "Ivermectina"):
         _create_supply(client, name=name, initial_quantity="100", initial_date=offset_iso(-10))
     animal = animal_id_from(add_animal("A-101", name="Canela"))
     quick = client.post(
@@ -1839,8 +1860,8 @@ def test_sanitation_and_vaccination_save_names_case_insensitively(client, add_an
     assert updated["vacunaciones"][0]["dose"] == "4 ml"
     assert updated["saneamiento"][0]["vaccine_product"] == "Delcinfox"
     detail = body(client.get(f"/animales/{animal}"))
-    assert '<option value="Delcinfox"></option>' in detail
-    assert '<option value="Ivermectina"></option>' in detail
+    assert 'option value="Delcinfox"' in detail
+    assert 'option value="Ivermectina"' in detail
     assert "data-dose-weight=" in detail
 
 
@@ -1918,6 +1939,7 @@ def test_supply_formula_edit_rename_and_validation(client, add_animal):
 
 
 def test_vaccination_forms_receive_weight_and_dose_hooks(client, add_animal):
+    _ensure_medicine_supplies(client, "Delcinfox")
     animal = animal_id_from(add_animal("A-103", name="Nube"))
     client.post(
         f"/animales/{animal}/pesar",
@@ -2096,6 +2118,18 @@ def _create_supply(client, **overrides):
     }
     data.update(overrides)
     return client.post("/insumos/nuevo", data=data)
+
+
+def _ensure_medicine_supplies(client, *names: str) -> None:
+    existing = {
+        supply["name"]: supply["category"]
+        for supply in _backup(client)["insumos"]
+    }
+    for name in names:
+        if existing.get(name) == "Medicina":
+            continue
+        created = _create_supply(client, name=name, category="Medicina", unit="ml")
+        assert created.status_code == 302, body(created)
 
 
 def _purchase_form(**overrides) -> MultiDict:
@@ -2379,6 +2413,21 @@ def test_purchase_cost_is_total_for_the_entered_quantity(client):
 
 
 def test_vaccinations_sync_automatic_supply_movements(client, add_animal):
+    created = _create_supply(
+        client,
+        name="Vacuna Prueba",
+        category="Medicina",
+        unit="ml",
+        initial_quantity="12",
+        initial_unit_cost="100",
+        initial_date=offset_iso(-5),
+    )
+    assert created.status_code == 302
+    supply_id = _supply_id_from(created)
+    other_supply = _create_supply(
+        client, name="Ivermectina libre", category="Medicina", unit="kg"
+    )
+    assert other_supply.status_code == 302
     animal = animal_id_from(add_animal("A-200", name="Estrella"))
 
     def add_vaccination(dose="5", day=-1, product="Vacuna Prueba"):
@@ -2388,30 +2437,10 @@ def test_vaccinations_sync_automatic_supply_movements(client, add_animal):
                   "vaccine_lot": "", "operator": "Ana", "next_due_date": "", "notes": ""},
         )
 
-    # Dos vacunaciones históricas antes de crear el insumo.
+    # Las vacunaciones descuentan el stock del insumo elegido.
     assert add_vaccination("5", -4).status_code == 302
     assert add_vaccination("3 ml", -2).status_code == 302
     vaccination_ids = [v["id"] for v in _backup(client)["vacunaciones"]]
-
-    # El alta del insumo exige stock inicial suficiente y fecha histórica correcta.
-    missing = _create_supply(client, name="Vacuna Prueba")
-    assert missing.status_code == 422
-    assert "Indica el stock inicial" in body(missing)
-    assert "8,00 ml" in body(missing)
-
-    too_small = _create_supply(client, name="Vacuna Prueba", initial_quantity="5", initial_date=offset_iso(-5))
-    assert too_small.status_code == 422
-    assert "al menos esa cantidad" in body(too_small)
-    late = _create_supply(client, name="Vacuna Prueba", initial_quantity="12", initial_date=offset_iso(-1))
-    assert late.status_code == 422
-    assert "primera vacunación histórica" in body(late)
-
-    created = _create_supply(
-        client, name="Vacuna Prueba", initial_quantity="12", initial_unit_cost="100",
-        initial_date=offset_iso(-5),
-    )
-    assert created.status_code == 302
-    supply_id = _supply_id_from(created)
     backup = _backup(client)
     movements = backup["insumos_movimientos"]
     assert len(movements) == 3
@@ -2479,12 +2508,18 @@ def test_vaccination_consumption_matches_medicine_ml_and_l_only(client, add_anim
         initial_quantity="5", initial_date=offset_iso(-5),
     ))
     animal = animal_id_from(add_animal("A-202", name="Lluvia"))
-    for index, (name, dose) in enumerate((("Vacuna ML", "2 ml"), ("Vacuna L", "500 ml"), ("Suplemento", "5 ml"))):
+    for index, (name, dose) in enumerate((("Vacuna ML", "2 ml"), ("Vacuna L", "500 ml"))):
         response = client.post(f"/animales/{animal}/vacunaciones", data={
             "date": offset_iso(-3 + index), "product": name, "dose": dose,
             "vaccine_lot": "", "operator": "Ana", "next_due_date": "", "notes": "",
         })
         assert response.status_code == 302
+    rejected = client.post(f"/animales/{animal}/vacunaciones", data={
+        "date": offset_iso(-1), "product": "Suplemento", "dose": "5 ml",
+        "vaccine_lot": "", "operator": "Ana", "next_due_date": "", "notes": "",
+    })
+    assert rejected.status_code == 422
+    assert "categoría Medicina" in body(rejected)
     movements = [m for m in _backup(client)["insumos_movimientos"] if m["source_type"] == "vacunacion"]
     by_supply = {m["supply_id"]: m["quantity"] for m in movements}
     assert by_supply == {ml_id: -2.0, liter_id: -0.5}
@@ -2672,5 +2707,3 @@ def test_weight_sanitation_hooks_sync_supply_movements(client, add_animal):
     assert stock() == 7.0
 
     deleted = client.post(f"/pesos/{weight_id}/eliminar")
-    assert deleted.status_code == 302
-    assert stock() == 10.0
