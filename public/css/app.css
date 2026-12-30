@@ -5582,3 +5582,358 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   }
 
 }
+
+/* Tablas de registros con detalle expandido en diálogo. */
+.record-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.record-table th,
+.record-table td {
+  padding: 10px 9px;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: middle;
+}
+
+.record-table th {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.record-table td {
+  color: var(--ink-soft);
+}
+
+.record-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.record-table time,
+.record-table__number {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.record-table__number {
+  font-weight: 700;
+  text-align: right !important;
+}
+
+.record-table__actions {
+  width: 62px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.record-table__truncate {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-table__photo .photo-thumb {
+  width: 38px;
+  height: 38px;
+}
+
+.record-table--movements th:first-child,
+.record-table--movements td:first-child {
+  width: 20%;
+}
+
+.record-table--movements th:nth-child(2),
+.record-table--movements td:nth-child(2) {
+  width: 25%;
+}
+
+.record-table--movements th:nth-child(3),
+.record-table--movements td:nth-child(3) {
+  width: 20%;
+}
+
+.record-table--movements th:last-child,
+.record-table--movements td:last-child {
+  width: 62px;
+}
+
+.record-table--weights th:first-child,
+.record-table--weights td:first-child {
+  width: 24%;
+}
+
+.record-table--weights th:nth-child(2),
+.record-table--weights td:nth-child(2) {
+  width: 19%;
+}
+
+.record-table--weights th:nth-child(3),
+.record-table--weights td:nth-child(3) {
+  width: 58px;
+}
+
+.record-table--weights th:nth-child(4),
+.record-table--weights td:nth-child(4) {
+  width: 26%;
+}
+
+.record-table--weights th:last-child,
+.record-table--weights td:last-child {
+  width: 62px;
+}
+
+.record-table--vaccines th:first-child,
+.record-table--vaccines td:first-child {
+  width: 19%;
+}
+
+.record-table--vaccines th:nth-child(2),
+.record-table--vaccines td:nth-child(2) {
+  width: 30%;
+}
+
+.record-table--vaccines th:nth-child(3),
+.record-table--vaccines td:nth-child(3) {
+  width: 17%;
+}
+
+.record-table--vaccines th:nth-child(4),
+.record-table--vaccines td:nth-child(4) {
+  width: 18%;
+}
+
+.record-table--vaccines th:last-child,
+.record-table--vaccines td:last-child {
+  width: 62px;
+}
+
+.record-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 70px rgba(13, 34, 39, 0.3);
+}
+
+.record-dialog::backdrop {
+  background: rgba(8, 27, 32, 0.58);
+}
+
+.record-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.record-dialog__head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.record-dialog__close {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.record-dialog__body {
+  max-height: calc(100dvh - 104px);
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.record-detail dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+  margin: 0;
+}
+
+.record-detail dl > div {
+  min-width: 0;
+}
+
+.record-detail dt {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.record-detail dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.record-detail__wide {
+  grid-column: 1 / -1;
+}
+
+.record-detail__text {
+  white-space: pre-wrap;
+}
+
+.record-detail__photo {
+  width: 78px;
+  height: 78px;
+}
+
+.record-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.record-dialog__actions form {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .record-col--md {
+    display: none !important;
+  }
+
+  .record-table th,
+  .record-table td {
+    padding-inline: 7px;
+  }
+}
+
+@media (max-width: 520px) {
+  .record-col--sm {
+    display: none !important;
+  }
+
+  .record-table {
+    font-size: 0.76rem;
+  }
+
+  .record-table th,
+  .record-table td {
+    padding-inline: 5px;
+  }
+
+  .record-table--movements th:first-child,
+  .record-table--movements td:first-child {
+    width: 32%;
+  }
+
+  .record-table--movements th:nth-child(2),
+  .record-table--movements td:nth-child(2) {
+    width: 30%;
+  }
+
+  .record-table--movements th:nth-child(3),
+  .record-table--movements td:nth-child(3) {
+    width: auto;
+  }
+
+  .record-table--movements th:last-child,
+  .record-table--movements td:last-child {
+    width: 58px;
+  }
+
+  .record-table--weights th:first-child,
+  .record-table--weights td:first-child {
+    width: 34%;
+  }
+
+  .record-table--weights th:nth-child(2),
+  .record-table--weights td:nth-child(2) {
+    width: auto;
+  }
+
+  .record-table--weights th:last-child,
+  .record-table--weights td:last-child {
+    width: 58px;
+  }
+
+  .record-table--vaccines th:first-child,
+  .record-table--vaccines td:first-child {
+    width: 31%;
+  }
+
+  .record-table--vaccines th:nth-child(2),
+  .record-table--vaccines td:nth-child(2) {
+    width: auto;
+  }
+
+  .record-table--vaccines th:last-child,
+  .record-table--vaccines td:last-child {
+    width: 58px;
+  }
+
+  .record-dialog__head {
+    padding: 15px 16px;
+  }
+
+  .record-dialog__body {
+    padding: 16px;
+  }
+
+  .record-detail dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+  }
+
+  .record-detail__wide {
+    grid-column: auto;
+  }
+
+  .record-dialog__actions,
+  .record-dialog__actions form,
+  .record-dialog__actions .btn {
+    width: 100%;
+  }
+}
+
+.record-fallback-row > td {
+  padding: 0 0 14px;
+  background: transparent;
+}
+
+.record-dialog--inline {
+  width: 100%;
+  max-height: none;
+  margin: 8px 0 4px;
+  border: 1px solid var(--line-soft);
+  box-shadow: none;
+}
+
+.record-dialog--inline .record-dialog__body {
+  max-height: none;
+}

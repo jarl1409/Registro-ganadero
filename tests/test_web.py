@@ -2707,3 +2707,95 @@ def test_weight_sanitation_hooks_sync_supply_movements(client, add_animal):
     assert stock() == 7.0
 
     deleted = client.post(f"/pesos/{weight_id}/eliminar")
+    assert deleted.status_code == 302
+    assert stock() == 10.0
+
+
+def test_compact_record_tables_keep_full_details_in_dialogs(client, add_animal):
+    supply_response = _create_supply(
+        client,
+        name="Insumo modal",
+        category="Medicina",
+        unit="ml",
+        initial_quantity="20",
+        initial_unit_cost="100",
+        initial_date=offset_iso(-8),
+    )
+    assert supply_response.status_code == 302
+    supply_id = _supply_id_from(supply_response)
+
+    sale = client.post(
+        f"/insumos/{supply_id}/salidas",
+        data={"date": offset_iso(-2), "quantity": "3", "notes": "Salida para prueba"},
+    )
+    assert sale.status_code == 302
+    purchase = client.post(
+        "/insumos/compras/nueva",
+        data=_purchase_form(
+            date=offset_iso(-1),
+            supplier="Agropecuaria La Vega",
+            total="50000",
+            line_supply_id=str(supply_id),
+            line_quantity="5",
+            line_unit_cost="50000",
+        ),
+    )
+    assert purchase.status_code == 302
+    purchase_id = _purchase_id_from(purchase)
+
+    supply_page = body(client.get(f"/insumos/{supply_id}"))
+    backup = _backup(client)
+    manual_movement = next(
+        row for row in backup["insumos_movimientos"] if row["source_type"] == "manual"
+    )
+    assert '<table class="record-table record-table--movements"' in supply_page
+    assert 'data-record-dialog-open' in supply_page
+    assert 'data-record-dialog-content' in supply_page
+    assert "Costo por ml" in supply_page
+    assert "Valor del movimiento" in supply_page
+    assert f'action="/insumos/movimientos/{manual_movement["id"]}/eliminar"' in supply_page
+    assert f'href="/insumos/compras/{purchase_id}"' in supply_page
+    assert 'id="consumo-desde"' in supply_page
+    assert 'id="consumo-hasta"' in supply_page
+
+    animal_id = animal_id_from(add_animal("M-001", name="Lluvia"))
+    first_weight = _post_weight(client, animal_id, offset_iso(-6), "280", notes="Primer registro")
+    assert first_weight.status_code == 302
+    second_weight = _post_weight(
+        client,
+        animal_id,
+        offset_iso(-3),
+        "292.5",
+        photo=PNG_BYTES,
+        notes="Buen estado general",
+    )
+    assert second_weight.status_code == 302
+    vaccination = client.post(
+        f"/animales/{animal_id}/vacunaciones",
+        data={
+            "date": offset_iso(-2),
+            "product": "Insumo modal",
+            "dose": "3 ml",
+            "vaccine_lot": "L-77",
+            "operator": "Ana",
+            "next_due_date": offset_iso(10),
+            "notes": "Refuerzo de prueba",
+        },
+    )
+    assert vaccination.status_code == 302
+
+    animal_page = body(client.get(f"/animales/{animal_id}"))
+    assert '<table class="record-table record-table--weights"' in animal_page
+    assert '<table class="record-table record-table--vaccines"' in animal_page
+    assert "Ganancia diaria" in animal_page
+    assert "Buen estado general" in animal_page
+    assert "Saneamiento" in animal_page
+    assert "L-77" in animal_page
+    assert "Refuerzo de prueba" in animal_page
+    assert 'data-photo-open' in animal_page
+    assert 'data-record-dialog-open' in animal_page
+    assert 'data-record-dialog-content' in animal_page
+    assert f'action="/pesos/' in animal_page and '/eliminar' in animal_page
+    assert f'action="/vacunaciones/' in animal_page and '/eliminar' in animal_page
+    assert f'href="/pesos/' in animal_page and '/editar' in animal_page
+    assert f'href="/vacunaciones/' in animal_page and '/editar' in animal_page

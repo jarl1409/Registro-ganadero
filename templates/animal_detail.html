@@ -210,26 +210,22 @@
         </div>
         {% if weights %}
         <div class="table-wrap">
-          <table class="table records-table">
+          <table class="record-table record-table--weights" aria-label="Pesajes registrados">
             <thead>
               <tr>
                 <th scope="col">Fecha</th>
                 <th scope="col">Peso</th>
-                <th scope="col">Foto</th>
-                <th scope="col">Diferencia</th>
-                <th scope="col">Ganancia diaria</th>
-                <th scope="col">Operador</th>
-                <th scope="col">Notas</th>
-                <th scope="col">Saneamiento</th>
-                <th scope="col"><span class="sr-only">Acciones</span></th>
+                <th scope="col" class="record-col--md">Foto</th>
+                <th scope="col" class="record-col--sm">Diferencia</th>
+                <th scope="col"><span class="sr-only">Detalle</span></th>
               </tr>
             </thead>
             <tbody>
               {% for w in weights %}
               <tr>
-                <td><strong>{{ w.date|fecha }}</strong></td>
+                <td><time datetime="{{ w.date }}">{{ w.date|fecha }}</time></td>
                 <td><strong>{{ w.kg|num(1) }}</strong> <span class="cell-unit">kg</span></td>
-                <td class="cell-photo">
+                <td class="record-col--md record-table__photo">
                   {% if w.photo_url %}
                   <a class="photo-thumb" href="{{ w.photo_url }}" target="_blank" rel="noopener" data-photo-open
                      data-caption="{{ w.date|fecha }} · {{ w.kg|num(1) }} kg{% if w.operator %} · {{ w.operator }}{% endif %}">
@@ -239,7 +235,7 @@
                   <span class="muted">—</span>
                   {% endif %}
                 </td>
-                <td>
+                <td class="record-col--sm">
                   {% if w.diff is not none %}
                   <span class="delta{% if w.diff > 0 %} delta--up{% elif w.diff < 0 %} delta--down{% endif %}">{{ w.diff|signo(1) }} kg</span>
                   <span class="cell-sub">en {{ w.days_since_prev }} día{{ 's' if w.days_since_prev != 1 }}</span>
@@ -247,43 +243,44 @@
                   <span class="muted">Primer pesaje</span>
                   {% endif %}
                 </td>
-                <td>
-                  {% if w.adg is not none %}
-                  <span class="delta{% if w.adg > 0 %} delta--up{% elif w.adg < 0 %} delta--down{% endif %}">{{ w.adg|signo(2) }}</span> <span class="cell-unit">kg/día</span>
-                  {% else %}
-                  <span class="muted">—</span>
-                  {% endif %}
-                </td>
-                <td>{{ w.operator }}</td>
-                <td class="cell-notes">{% if w.notes %}<span class="note-clamp" title="{{ w.notes }}">{{ w.notes }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-                <td class="cell-sanitation">
-                  {% if w.sanitation and (w.sanitation.vaccinated or w.sanitation.grub_removal or w.sanitation.fly_bath) %}
-                  <ul class="sanitation-tags">
-                    {% if w.sanitation.vaccinated %}
-                      {% if w.vaccinations %}
-                        {% for v in w.vaccinations %}
-                        <li>{% if v.product and v.product != 'Vacunación' %}Vacunación: {{ v.product }}{% else %}Vacunación{% endif %}{% if v.dose %} · {{ v.dose }}{% endif %}{% if v.next_due_date %} · Próx. {{ v.next_due_date|fecha }}{% endif %}</li>
-                        {% endfor %}
-                      {% else %}
-                        <li>{% if w.sanitation.vaccine_product and w.sanitation.vaccine_product != 'Vacunación' %}Vacunación: {{ w.sanitation.vaccine_product }}{% else %}Vacunación{% endif %}</li>
-                      {% endif %}
-                    {% endif %}
-                    {% if w.sanitation.grub_removal %}
-                    <li>Saca de nuches{% if w.sanitation.grub_product %}: {{ w.sanitation.grub_product }}{% endif %}</li>
-                    {% endif %}
-                    {% if w.sanitation.fly_bath %}
-                    <li>Baño moscas/tábanos{% if w.sanitation.fly_product %}: {{ w.sanitation.fly_product }}{% endif %}</li>
-                    {% endif %}
-                  </ul>
-                  {% else %}
-                  <span class="muted">—</span>
-                  {% endif %}
-                </td>
-                <td class="cell-actions">
-                  <a class="icon-btn" href="{{ url_for('weight_edit', weight_id=w.id) }}" aria-label="Editar pesaje del {{ w.date|fecha }}" title="Editar pesaje">{{ icon('pencil', 16) }}</a>
-                  <form method="post" action="{{ url_for('weight_delete', weight_id=w.id) }}" data-confirm="¿Eliminar el pesaje del {{ w.date|fecha }} ({{ w.kg|num(1) }} kg)?">
-                    <button class="icon-btn icon-btn--danger" type="submit" aria-label="Eliminar pesaje del {{ w.date|fecha }}" title="Eliminar pesaje">{{ icon('trash', 16) }}</button>
-                  </form>
+                <td class="record-table__actions">
+                  <button class="btn btn--small btn--ghost" type="button" data-record-dialog-open data-record-dialog-title="Pesaje del {{ w.date|fecha }}" aria-label="Ver pesaje del {{ w.date|fecha }}">Ver</button>
+                  <template data-record-dialog-content>
+                    <div class="record-detail">
+                      <dl>
+                        <div><dt>Fecha</dt><dd><time datetime="{{ w.date }}">{{ w.date|fecha }}</time></dd></div>
+                        <div><dt>Peso</dt><dd>{{ w.kg|num(1) }} kg</dd></div>
+                        <div><dt>Diferencia</dt><dd>{% if w.diff is not none %}<span class="delta{% if w.diff > 0 %} delta--up{% elif w.diff < 0 %} delta--down{% endif %}">{{ w.diff|signo(1) }} kg</span> en {{ w.days_since_prev }} día{{ 's' if w.days_since_prev != 1 }}{% else %}Primer pesaje{% endif %}</dd></div>
+                        <div><dt>Ganancia diaria</dt><dd>{% if w.adg is not none %}<span class="delta{% if w.adg > 0 %} delta--up{% elif w.adg < 0 %} delta--down{% endif %}">{{ w.adg|signo(2) }} kg/día</span>{% else %}—{% endif %}</dd></div>
+                        <div><dt>Operador</dt><dd>{{ w.operator or '—' }}</dd></div>
+                        <div class="record-detail__wide"><dt>Foto</dt><dd>{% if w.photo_url %}<a class="photo-thumb record-detail__photo" href="{{ w.photo_url }}" target="_blank" rel="noopener" data-photo-open data-caption="{{ w.date|fecha }} · {{ w.kg|num(1) }} kg{% if w.operator %} · {{ w.operator }}{% endif %}"><img src="{{ w.photo_url }}" alt="Foto del pesaje del {{ w.date|fecha }}" loading="lazy"></a>{% else %}—{% endif %}</dd></div>
+                        <div class="record-detail__wide"><dt>Notas</dt><dd class="record-detail__text">{{ w.notes or '—' }}</dd></div>
+                        <div class="record-detail__wide"><dt>Saneamiento</dt><dd>
+                          {% if w.sanitation and (w.sanitation.vaccinated or w.sanitation.grub_removal or w.sanitation.fly_bath) %}
+                          <ul class="sanitation-tags">
+                            {% if w.sanitation.vaccinated %}
+                              {% if w.vaccinations %}
+                                {% for v in w.vaccinations %}
+                                <li>{% if v.product and v.product != 'Vacunación' %}Vacunación: {{ v.product }}{% else %}Vacunación{% endif %}{% if v.dose %} · {{ v.dose }}{% endif %}{% if v.next_due_date %} · Próx. {{ v.next_due_date|fecha }}{% endif %}</li>
+                                {% endfor %}
+                              {% else %}
+                                <li>{% if w.sanitation.vaccine_product and w.sanitation.vaccine_product != 'Vacunación' %}Vacunación: {{ w.sanitation.vaccine_product }}{% else %}Vacunación{% endif %}</li>
+                              {% endif %}
+                            {% endif %}
+                            {% if w.sanitation.grub_removal %}<li>Saca de nuches{% if w.sanitation.grub_product %}: {{ w.sanitation.grub_product }}{% endif %}</li>{% endif %}
+                            {% if w.sanitation.fly_bath %}<li>Baño moscas/tábanos{% if w.sanitation.fly_product %}: {{ w.sanitation.fly_product }}{% endif %}</li>{% endif %}
+                          </ul>
+                          {% else %}—{% endif %}
+                        </dd></div>
+                      </dl>
+                      <div class="record-dialog__actions">
+                        <a class="btn btn--ghost" href="{{ url_for('weight_edit', weight_id=w.id) }}">{{ icon('pencil', 16) }} Editar pesaje</a>
+                        <form method="post" action="{{ url_for('weight_delete', weight_id=w.id) }}" data-confirm="¿Eliminar el pesaje del {{ w.date|fecha }} ({{ w.kg|num(1) }} kg)?">
+                          <button class="btn btn--danger-ghost" type="submit">{{ icon('trash', 16) }} Eliminar pesaje</button>
+                        </form>
+                      </div>
+                    </div>
+                  </template>
                 </td>
               </tr>
               {% endfor %}
@@ -384,30 +381,29 @@
       </div>
       {% if vaccinations %}
       <div class="table-wrap">
-        <table class="table records-table vaccines-table">
+        <table class="record-table record-table--vaccines" aria-label="Vacunas aplicadas">
           <thead>
             <tr>
               <th scope="col">Fecha</th>
               <th scope="col">Producto</th>
-              <th scope="col">Dosis (ml) / lote</th>
-              <th scope="col">Próxima dosis</th>
-              <th scope="col">Operador</th>
-              <th scope="col"><span class="sr-only">Acciones</span></th>
+              <th scope="col" class="record-col--md">Dosis / lote</th>
+              <th scope="col" class="record-col--sm">Próxima dosis</th>
+              <th scope="col"><span class="sr-only">Detalle</span></th>
             </tr>
           </thead>
           <tbody>
             {% for v in vaccinations %}
             <tr>
-              <td><strong>{{ v.date|fecha }}</strong></td>
+              <td><time datetime="{{ v.date }}">{{ v.date|fecha }}</time></td>
               <td>
-                <strong>{{ v.product }}</strong>
-                {% if v.notes %}<span class="cell-sub note-clamp" title="{{ v.notes }}">{{ v.notes }}</span>{% endif %}
+                <strong class="record-table__truncate" title="{{ v.product }}">{{ v.product }}</strong>
+                {% if v.notes %}<span class="cell-sub record-table__truncate" title="{{ v.notes }}">{{ v.notes }}</span>{% endif %}
               </td>
-              <td>
+              <td class="record-col--md">
                 {{ v.dose or '—' }}
                 {% if v.vaccine_lot %}<span class="cell-sub">Lote {{ v.vaccine_lot }}</span>{% endif %}
               </td>
-              <td>
+              <td class="record-col--sm">
                 {% if v.reminder_state %}
                 <span class="chip chip--{{ v.reminder_state }}">{{ v.reminder_label }}</span>
                 <span class="cell-sub">{{ v.next_due_date|fecha }}</span>
@@ -417,12 +413,27 @@
                 <span class="muted">—</span>
                 {% endif %}
               </td>
-              <td>{{ v.operator }}</td>
-              <td class="cell-actions">
-                <a class="icon-btn" href="{{ url_for('vaccination_edit', vaccination_id=v.id) }}" aria-label="Editar vacunación de {{ v.product }} del {{ v.date|fecha }}" title="Editar vacunación">{{ icon('pencil', 16) }}</a>
-                <form method="post" action="{{ url_for('vaccination_delete', vaccination_id=v.id) }}" data-confirm="¿Eliminar la vacunación de {{ v.product }} del {{ v.date|fecha }}?">
-                  <button class="icon-btn icon-btn--danger" type="submit" aria-label="Eliminar vacunación de {{ v.product }} del {{ v.date|fecha }}" title="Eliminar vacunación">{{ icon('trash', 16) }}</button>
-                </form>
+              <td class="record-table__actions">
+                <button class="btn btn--small btn--ghost" type="button" data-record-dialog-open data-record-dialog-title="Vacunación del {{ v.date|fecha }}" aria-label="Ver vacunación de {{ v.product }} del {{ v.date|fecha }}">Ver</button>
+                <template data-record-dialog-content>
+                  <div class="record-detail">
+                    <dl>
+                      <div><dt>Fecha</dt><dd><time datetime="{{ v.date }}">{{ v.date|fecha }}</time></dd></div>
+                      <div><dt>Producto</dt><dd>{{ v.product }}</dd></div>
+                      <div><dt>Dosis</dt><dd>{{ v.dose or '—' }}</dd></div>
+                      <div><dt>Lote</dt><dd>{{ v.vaccine_lot or '—' }}</dd></div>
+                      <div><dt>Próxima dosis</dt><dd>{% if v.reminder_state %}<span class="chip chip--{{ v.reminder_state }}">{{ v.reminder_label }}</span> <span>{{ v.next_due_date|fecha }}</span>{% elif v.next_due_date %}{{ v.next_due_date|fecha }}{% else %}—{% endif %}</dd></div>
+                      <div><dt>Operador</dt><dd>{{ v.operator or '—' }}</dd></div>
+                      <div class="record-detail__wide"><dt>Notas</dt><dd class="record-detail__text">{{ v.notes or '—' }}</dd></div>
+                    </dl>
+                    <div class="record-dialog__actions">
+                      <a class="btn btn--ghost" href="{{ url_for('vaccination_edit', vaccination_id=v.id) }}">{{ icon('pencil', 16) }} Editar vacunación</a>
+                      <form method="post" action="{{ url_for('vaccination_delete', vaccination_id=v.id) }}" data-confirm="¿Eliminar la vacunación de {{ v.product }} del {{ v.date|fecha }}?">
+                        <button class="btn btn--danger-ghost" type="submit">{{ icon('trash', 16) }} Eliminar vacunación</button>
+                      </form>
+                    </div>
+                  </div>
+                </template>
               </td>
             </tr>
             {% endfor %}
@@ -508,6 +519,8 @@
     </aside>
   </div>
 </section>
+
+{% include "_record_dialog.html" %}
 
 <div class="mobile-weigh-bar">
   <a class="btn btn--primary" href="{{ url_for('weight_quick', animal_id=animal.id) }}">{{ icon('weight', 19) }} Registrar pesaje</a>

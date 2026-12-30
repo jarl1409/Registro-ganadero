@@ -1058,21 +1058,166 @@
   }
 
   function setupConfirmations() {
-    var forms = document.querySelectorAll("form[data-confirm]");
-    for (var i = 0; i < forms.length; i += 1) {
-      forms[i].addEventListener("submit", function (event) {
-        var form = event.currentTarget;
-        if (!window.confirm(form.dataset.confirm || "¿Confirmas esta acción?")) {
-          event.preventDefault();
+    document.addEventListener("submit", function (event) {
+      var target = event.target;
+      var form = target && target.closest ? target.closest("form[data-confirm]") : null;
+      if (!form) {
+        return;
+      }
+      if (form.dataset.submitting === "1") {
+        event.preventDefault();
+        return;
+      }
+      if (!window.confirm(form.dataset.confirm || "¿Confirmas esta acción?")) {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitting = "1";
+    });
+  }
+
+  function setupRecordDialogFallback() {
+    var openers = document.querySelectorAll("[data-record-dialog-open]");
+    for (var i = 0; i < openers.length; i += 1) {
+      openers[i].setAttribute("aria-expanded", "false");
+    }
+
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      if (!target || !target.closest) {
+        return;
+      }
+
+      var closeButton = target.closest("[data-record-fallback-close]");
+      if (closeButton) {
+        var openRow = closeButton.closest(".record-fallback-row");
+        if (!openRow) {
           return;
         }
-        if (form.dataset.submitting === "1") {
-          event.preventDefault();
-          return;
+        var previousRow = openRow.previousElementSibling;
+        openRow.remove();
+        var previousButton = previousRow
+          ? previousRow.querySelector("[data-record-dialog-open]")
+          : null;
+        if (previousButton) {
+          previousButton.setAttribute("aria-expanded", "false");
+          previousButton.focus();
         }
-        form.dataset.submitting = "1";
+        return;
+      }
+
+      var button = target.closest("[data-record-dialog-open]");
+      if (!button) {
+        return;
+      }
+      var row = button.closest("tr");
+      var template = row ? row.querySelector("template[data-record-dialog-content]") : null;
+      if (!row || !template) {
+        return;
+      }
+      event.preventDefault();
+
+      var existing = row.nextElementSibling;
+      if (existing && existing.classList.contains("record-fallback-row")) {
+        existing.remove();
+        button.setAttribute("aria-expanded", "false");
+        return;
+      }
+
+      var openRows = document.querySelectorAll(".record-fallback-row");
+      for (var j = 0; j < openRows.length; j += 1) {
+        var prior = openRows[j].previousElementSibling;
+        var priorButton = prior ? prior.querySelector("[data-record-dialog-open]") : null;
+        openRows[j].remove();
+        if (priorButton) {
+          priorButton.setAttribute("aria-expanded", "false");
+        }
+      }
+
+      var detailRow = document.createElement("tr");
+      detailRow.className = "record-fallback-row";
+      var cell = document.createElement("td");
+      cell.colSpan = Math.max(row.children.length, 1);
+
+      var panel = document.createElement("div");
+      panel.className = "record-dialog record-dialog--inline";
+      var head = document.createElement("div");
+      head.className = "record-dialog__head";
+      var title = document.createElement("h2");
+      title.textContent =
+        button.getAttribute("data-record-dialog-title") || "Detalle del registro";
+      var close = document.createElement("button");
+      close.className = "record-dialog__close";
+      close.type = "button";
+      close.setAttribute("data-record-fallback-close", "");
+      close.setAttribute("aria-label", "Cerrar");
+      close.textContent = "×";
+      head.append(title, close);
+
+      var body = document.createElement("div");
+      body.className = "record-dialog__body";
+      body.append(template.content.cloneNode(true));
+      panel.append(head, body);
+      cell.append(panel);
+      detailRow.append(cell);
+
+      row.parentNode.insertBefore(detailRow, row.nextSibling);
+      button.setAttribute("aria-expanded", "true");
+      close.focus();
+    });
+  }
+
+  function setupRecordDialogs() {
+    var dialog = document.querySelector("[data-record-dialog]");
+    if (!dialog || typeof dialog.showModal !== "function") {
+      setupRecordDialogFallback();
+      return;
+    }
+    var title = dialog.querySelector("[data-record-dialog-title]");
+    var body = dialog.querySelector("[data-record-dialog-body]");
+    var close = dialog.querySelector("[data-record-dialog-close]");
+    var opener = null;
+
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      var button = target && target.closest ? target.closest("[data-record-dialog-open]") : null;
+      if (!button) {
+        return;
+      }
+      var row = button.closest("tr");
+      var template = row ? row.querySelector("template[data-record-dialog-content]") : null;
+      if (!template || !body || !title) {
+        return;
+      }
+      event.preventDefault();
+      body.replaceChildren(template.content.cloneNode(true));
+      title.textContent = button.getAttribute("data-record-dialog-title") || "Detalle del registro";
+      opener = button;
+      dialog.showModal();
+      if (close) {
+        close.focus();
+      }
+    });
+
+    if (close) {
+      close.addEventListener("click", function () {
+        dialog.close();
       });
     }
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) {
+        dialog.close();
+      }
+    });
+    dialog.addEventListener("close", function () {
+      if (body) {
+        body.replaceChildren();
+      }
+      if (opener && opener.isConnected) {
+        opener.focus();
+      }
+      opener = null;
+    });
   }
 
   /* Fotos de pesajes: cámara/galería, compresión en el navegador y visor. */
@@ -1733,7 +1878,6 @@
     var zoomIn = dialog.querySelector("[data-photo-zoom-in]");
     var zoomReset = dialog.querySelector("[data-photo-zoom-reset]");
     var zoomLevel = dialog.querySelector("[data-photo-zoom-level]");
-    var triggers = document.querySelectorAll("[data-photo-open]");
     var zoom = 1;
     var maxZoom = 4;
 
@@ -1783,37 +1927,39 @@
       }
     }
 
-    for (var i = 0; i < triggers.length; i += 1) {
-      triggers[i].addEventListener("click", function (event) {
-        var trigger = event.currentTarget;
-        var url =
-          trigger.getAttribute("href") ||
-          trigger.currentSrc ||
-          trigger.getAttribute("src") ||
-          "";
-        if (!url || !img) {
-          return;
-        }
-        event.preventDefault();
-        var text =
-          trigger.getAttribute("data-caption") ||
-          trigger.getAttribute("alt") ||
-          "Foto ampliada";
-        zoom = 1;
-        img.src = url;
-        img.alt = text;
-        if (caption) {
-          caption.textContent = text;
-        }
-        if (link) {
-          link.href = url;
-        }
-        dialog.showModal();
-        if (img.complete) {
-          updateZoom();
-        }
-      });
-    }
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      var trigger = target && target.closest ? target.closest("[data-photo-open]") : null;
+      if (!trigger) {
+        return;
+      }
+      var url =
+        trigger.getAttribute("href") ||
+        trigger.currentSrc ||
+        trigger.getAttribute("src") ||
+        "";
+      if (!url || !img) {
+        return;
+      }
+      event.preventDefault();
+      var text =
+        trigger.getAttribute("data-caption") ||
+        trigger.getAttribute("alt") ||
+        "Foto ampliada";
+      zoom = 1;
+      img.src = url;
+      img.alt = text;
+      if (caption) {
+        caption.textContent = text;
+      }
+      if (link) {
+        link.href = url;
+      }
+      dialog.showModal();
+      if (img.complete) {
+        updateZoom();
+      }
+    });
 
     if (img) {
       img.addEventListener("load", updateZoom);
@@ -1995,6 +2141,7 @@
     setupQuickSubmit();
     setupNotices();
     setupConfirmations();
+    setupRecordDialogs();
     setupLiveSearch();
     setupPendingSearch();
     setupPhotoPickers();
