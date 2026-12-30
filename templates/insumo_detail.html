@@ -180,65 +180,62 @@
     <button class="btn btn--small btn--soft" type="submit">Calcular</button>
   </form>
   {% if movements %}
-  <div class="table-wrap">
-    <table class="table records-table supply-movements-table responsive-table">
-      <thead>
-        <tr>
-          <th scope="col">Fecha</th>
-          <th scope="col">Tipo</th>
-          <th scope="col">Cantidad</th>
-          <th scope="col">Costo unitario</th>
-          <th scope="col">Valor</th>
-          <th scope="col">Detalle</th>
-          <th scope="col"><span class="sr-only">Acciones</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for m in movements %}
-        <tr>
-          <td data-label="Fecha">{{ m.date|fecha }}</td>
-          <td data-label="Tipo">
+  <ol class="movement-list" aria-label="Movimientos del insumo">
+    {% for m in movements %}
+    <li>
+      <article class="movement-card movement-card--{{ m.kind }}">
+        <div class="movement-card__top">
+          <div class="movement-card__identity">
             {% if m.kind == 'apertura' %}<span class="chip chip--neutral">Stock inicial</span>
-            {% elif m.kind == 'entrada' %}<span class="chip chip--later">Entrada</span>
+            {% elif m.kind == 'entrada' %}<span class="chip chip--later">Entrada por compra</span>
             {% elif m.kind == 'salida' %}<span class="chip chip--soon">Salida</span>
             {% else %}<span class="chip chip--today">Ajuste</span>{% endif %}
-          </td>
-          <td data-label="Cantidad" class="{% if m.quantity < 0 %}text-down{% endif %}">{{ m.quantity|signo(2) }} <small>{{ supply.unit }}</small></td>
-          <td data-label="Costo unitario">
-            {% if m.kind == 'entrada' and m.unit_cost is not none %}{{ m.unit_cost|num(2) }}/{{ supply.unit }}
-            {% elif snapshot.avg_cost is not none and m.kind != 'apertura' %}{{ snapshot.avg_cost|num(2) }}/{{ supply.unit }}
-            {% elif m.unit_cost is not none %}{{ m.unit_cost|num(2) }}/{{ supply.unit }}
-            {% else %}—{% endif %}
-          </td>
-          <td data-label="Valor">
-            {% if m.total_cost is not none %}{{ m.total_cost|num(2) }}
-            {% elif snapshot.avg_cost is not none %}{{ ((m.quantity|abs) * snapshot.avg_cost)|num(2) }}
-            {% else %}—{% endif %}
-          </td>
-          <td data-label="Detalle">
+            <time datetime="{{ m.date }}">{{ m.date|fecha }}</time>
+          </div>
+          <strong class="movement-card__amount{% if m.quantity < 0 %} movement-card__amount--down{% else %} movement-card__amount--up{% endif %}">{{ m.quantity|signo(2) }} {{ supply.unit }}</strong>
+        </div>
+        <dl class="movement-card__metrics">
+          <div>
+            <dt>Costo por {{ supply.unit }}</dt>
+            <dd>
+              {% if m.kind == 'entrada' and m.unit_cost is not none %}{{ m.unit_cost|num(2) }}
+              {% elif snapshot.avg_cost is not none and m.kind != 'apertura' %}{{ snapshot.avg_cost|num(2) }}
+              {% elif m.unit_cost is not none %}{{ m.unit_cost|num(2) }}
+              {% else %}—{% endif %}
+            </dd>
+          </div>
+          <div>
+            <dt>Valor del movimiento</dt>
+            <dd>
+              {% if m.total_cost is not none %}{{ m.total_cost|num(2) }}
+              {% elif snapshot.avg_cost is not none %}{{ ((m.quantity|abs) * snapshot.avg_cost)|num(2) }}
+              {% else %}—{% endif %}
+            </dd>
+          </div>
+        </dl>
+        <div class="movement-card__detail">
+          <span class="movement-card__detail-label">Detalle</span>
+          <p>
             {% if m.source_type == 'compra' and m.purchase_id %}
               <a href="{{ url_for('purchase_detail', purchase_id=m.purchase_id) }}">Compra{% if m.purchase_supplier %} · {{ m.purchase_supplier }}{% endif %}</a>
             {% elif m.source_type == 'vacunacion' %}
-              <span>Vacunación</span>
+              Vacunación{% if m.notes %}<span class="muted"> · {{ m.notes }}</span>{% endif %}
             {% else %}
-              <span>{{ m.notes or '—' }}</span>
+              {{ m.notes or '—' }}
             {% endif %}
-            {% if m.source_type == 'vacunacion' and m.notes %}<small class="muted"> · {{ m.notes }}</small>{% endif %}
-          </td>
-          {% if m.source_type == 'manual' and m.kind in ['salida', 'ajuste'] %}
-          <td class="table-actions" data-label="Acciones">
-            <form method="post" action="{{ url_for('insumo_movement_delete', movement_id=m.id) }}" data-confirm="¿Eliminar este movimiento? El stock se recalculará.">
-              <button class="icon-btn icon-btn--labeled" type="submit" aria-label="Eliminar movimiento">{{ icon('trash', 16) }}<span class="icon-btn__label">Eliminar</span></button>
-            </form>
-          </td>
-          {% else %}
-          <td class="supply-movements-table__empty-actions" aria-hidden="true"></td>
-          {% endif %}
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+          </p>
+        </div>
+        {% if m.source_type == 'manual' and m.kind in ['salida', 'ajuste'] %}
+        <div class="movement-card__actions">
+          <form method="post" action="{{ url_for('insumo_movement_delete', movement_id=m.id) }}" data-confirm="¿Eliminar este movimiento? El stock se recalculará.">
+            <button class="btn btn--danger-ghost btn--small" type="submit">{{ icon('trash', 15) }} Eliminar movimiento</button>
+          </form>
+        </div>
+        {% endif %}
+      </article>
+    </li>
+    {% endfor %}
+  </ol>
   {% else %}
   <div class="empty empty--compact">
     <h3>Sin movimientos todavía</h3>

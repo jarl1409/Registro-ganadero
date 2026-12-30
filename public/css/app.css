@@ -4410,31 +4410,129 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   margin-bottom: 20px;
 }
 
-.supply-history-card .table-wrap {
-  border: 1px solid var(--line);
-  border-radius: 12px;
+.movement-list {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.supply-movements-table {
-  min-width: 880px;
+.movement-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--line-soft);
+  border-left: 4px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface-2);
 }
 
-.supply-movements-table td[data-label="Fecha"],
-.supply-movements-table td[data-label="Cantidad"],
-.supply-movements-table td[data-label="Costo unitario"],
-.supply-movements-table td[data-label="Valor"] {
+.movement-card--apertura {
+  border-left-color: var(--muted);
+}
+
+.movement-card--ajuste {
+  border-left-color: var(--amber);
+}
+
+.movement-card--entrada {
+  border-left-color: var(--aqua);
+}
+
+.movement-card--salida {
+  border-left-color: var(--rust);
+}
+
+.movement-card__top,
+.movement-card__identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.movement-card__top {
+  justify-content: space-between;
+}
+
+.movement-card__identity time {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-card__amount {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.supply-movements-table td[data-label="Detalle"] {
-  min-width: 220px;
-  max-width: 380px;
-  white-space: normal;
+.movement-card__amount--up {
+  color: var(--aqua-dark);
+}
+
+.movement-card__amount--down {
+  color: var(--rust);
+}
+
+.movement-card__metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.movement-card__metrics dt,
+.movement-card__detail-label {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.movement-card__metrics dd {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-card__detail {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.movement-card__detail p {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-.supply-movements-table__empty-actions {
-  width: 1%;
+.movement-card__detail a {
+  color: var(--aqua-dark);
+  font-weight: 700;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.movement-card__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.movement-card__actions form {
+  margin: 0;
 }
 
 .insumos-grid {
@@ -4590,10 +4688,6 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .period-filter .field {
   margin: 0;
   min-width: 150px;
-}
-
-.supply-movements-table td {
-  vertical-align: top;
 }
 
 .table-actions {
@@ -4869,6 +4963,31 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
     padding: 18px;
   }
 
+  .movement-card {
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .movement-card__top {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .movement-card__metrics {
+    gap: 12px;
+  }
+
+  .movement-card__detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .movement-card__actions,
+  .movement-card__actions form,
+  .movement-card__actions .btn {
+    width: 100%;
+  }
+
   .presentation-list__item {
     align-items: stretch;
   }
@@ -4987,10 +5106,6 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 
   .responsive-table .table-actions__btn {
     justify-self: end;
-  }
-
-  .supply-movements-table__empty-actions {
-    display: none;
   }
 
   .purchase-lines-total {
