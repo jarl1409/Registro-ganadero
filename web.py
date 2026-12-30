@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import hmac
 import io
 import json
 import os
 from datetime import date, timedelta
+from urllib.parse import urlsplit
 
 from flask import (
     Flask,
@@ -17,6 +20,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     send_from_directory,
     url_for,
 )
@@ -1443,6 +1447,15 @@ def _download_json(filename: str, payload: dict) -> Response:
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__, static_folder="public", static_url_path="")
     app.json.ensure_ascii = False
+    edit_password = os.environ.get("APP_EDIT_PASSWORD")
+    app.config.update(
+        SECRET_KEY=os.environ.get("FLASK_SECRET_KEY") or edit_password,
+        EDIT_PASSWORD=edit_password,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV")),
+    )
+    app.permanent_session_lifetime = timedelta(hours=12)
     # 4 MB: margen para una foto ya comprimida en el navegador (el límite de
     # cuerpo de una función en Vercel es 4,5 MB).
     app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
@@ -1450,6 +1463,64 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.jinja_env.lstrip_blocks = True
     if test_config:
         app.config.update(test_config)
+    if app.config.get("EDIT_PASSWORD") and not app.config.get("SECRET_KEY"):
+        app.config["SECRET_KEY"] = app.config["EDIT_PASSWORD"]
+
+    def edit_auth_configured() -> bool:
+        return bool(app.config.get("EDIT_PASSWORD"))
+
+    def edit_auth_marker() -> str:
+        password = app.config.get("EDIT_PASSWORD")
+        secret = app.config.get("SECRET_KEY")
+        if not password or not secret:
+            return ""
+        return hmac.new(
+            str(secret).encode("utf-8"),
+            ("ganaderia-edit:" + str(password)).encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def is_edit_authenticated() -> bool:
+        marker = edit_auth_marker()
+        stored = session.get("edit_auth_marker") if marker else ""
+        return bool(stored and hmac.compare_digest(str(stored), marker))
+
+    def safe_local_target(candidate: str | None) -> str:
+        if not candidate or "\\" in candidate:
+            return url_for("dashboard")
+        parsed = urlsplit(candidate)
+        if parsed.scheme or parsed.netloc:
+            if parsed.scheme not in ("http", "https") or parsed.netloc.lower() != request.host.lower():
+                return url_for("dashboard")
+        if not parsed.path.startswith("/") or parsed.path.startswith("//"):
+            return url_for("dashboard")
+        return parsed.path + (f"?{parsed.query}" if parsed.query else "") + (
+            f"#{parsed.fragment}" if parsed.fragment else ""
+        )
+
+    @app.before_request
+    def require_edit_authentication():
+        if request.method in ("GET", "HEAD", "OPTIONS") or request.endpoint in {
+            "edit_login",
+            "edit_logout",
+        }:
+            return None
+        if not edit_auth_configured():
+            return (
+                render_template(
+                    "error.html",
+                    active=None,
+                    code=503,
+                    title="Falta configurar la contraseña de edición",
+                    message="Las acciones que cambian datos están bloqueadas hasta configurar APP_EDIT_PASSWORD en Vercel.",
+                    hint="Agrega la variable de entorno en el proyecto y vuelve a desplegar.",
+                ),
+                503,
+            )
+        if not is_edit_authenticated():
+            target = safe_local_target(request.referrer)
+            return redirect(url_for("edit_login", next=target))
+        return None
 
     try:
         db.init_db()
@@ -1502,6 +1573,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             "backend_label": db.backend_name(),
             "storage_label": storage.backend_name(),
             "static_asset": static_asset,
+            "edit_auth_configured": edit_auth_configured(),
+            "edit_authenticated": is_edit_authenticated() if edit_auth_configured() else False,
         }
 
     @app.after_request
@@ -1586,6 +1659,48 @@ def create_app(test_config: dict | None = None) -> Flask:
             ),
             500,
         )
+
+    @app.route("/acceso-edicion", methods=["GET", "POST"])
+    def edit_login():
+        target = safe_local_target(request.values.get("next"))
+        if not edit_auth_configured():
+            return (
+                render_template(
+                    "edit_login.html",
+                    active=None,
+                    error="El administrador todavía no configuró la contraseña de edición en Vercel.",
+                    next_target=target,
+                    auth_unconfigured=True,
+                ),
+                503,
+            )
+        if is_edit_authenticated():
+            return redirect(target)
+        error = ""
+        if request.method == "POST":
+            submitted = request.form.get("password", "")
+            if hmac.compare_digest(submitted, str(app.config["EDIT_PASSWORD"])):
+                session.clear()
+                session.permanent = True
+                session["edit_auth_marker"] = edit_auth_marker()
+                return redirect(target)
+            error = "La contraseña no coincide."
+        return (
+            render_template(
+                "edit_login.html",
+                active=None,
+                error=error,
+                next_target=target,
+                auth_unconfigured=False,
+            ),
+            401 if error else 200,
+        )
+
+    @app.post("/salir-edicion")
+    def edit_logout():
+        if app.secret_key:
+            session.clear()
+        return redirect(url_for("dashboard"))
 
     # ------------------------------------------------------------------
     # Panel

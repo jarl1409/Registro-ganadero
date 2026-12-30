@@ -4,7 +4,7 @@ Aplicación web para llevar el registro de ganado bovino: animales (con fecha de
 
 - **Interfaz:** español, responsive, sin dependencias de CDN (Chart.js incluido en `public/js/`).
 - **Fotos de pesajes y facturas:** opcionales, una por pesaje o compra. El navegador las redimensiona (lado mayor máx. 1280 px), elimina metadatos y las comprime a JPEG con calidad adaptativa hasta dejar cada archivo en ~250 KB o menos (si hiciera falta, reduce más el tamaño); el límite de seguridad del servidor es 3 MB. En producción se guardan en **Vercel Blob**; en la base solo se guarda su URL. En local se guardan en `instance/uploads/` y se sirven en `/medios/…`.
-- **Multiusuario sin inicio de sesión:** cada pesaje y vacunación guarda el nombre de **operador** elegido en el navegador (se almacena en `localStorage`). Por defecto: `Sin identificar`.
+- **Acceso:** la consulta y las descargas quedan abiertas. Una contraseña compartida habilita crear, editar y borrar datos; cada pesaje y vacunación sigue guardando el nombre de **operador** elegido en el navegador.
 - **Backend:** Flask 3 + plantillas Jinja + CSS propio.
 - **Datos:** Turso (LibSQL) en producción; SQLite local en desarrollo y pruebas.
 
@@ -31,6 +31,8 @@ Variables opcionales en local:
 | `UPLOADS_PATH` | Carpeta alternativa para fotos en local (por defecto `instance/uploads/`). |
 | `BLOB_READ_WRITE_TOKEN` | Si está definida, las fotos se suben a Vercel Blob también en local. |
 | `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` | Si ambas están definidas, la app usa Turso también en local. |
+| `APP_EDIT_PASSWORD` | Contraseña compartida necesaria para guardar cambios. |
+| `FLASK_SECRET_KEY` | Clave opcional para firmar sesiones; si no se define, se usa `APP_EDIT_PASSWORD`. |
 
 ## Despliegue gratuito: Vercel + Turso
 
@@ -56,6 +58,8 @@ Guarda la URL (`libsql://…`) y el token. Las tablas se crean automáticamente 
    - `TURSO_DATABASE_URL` = `libsql://…`
    - `TURSO_AUTH_TOKEN` = token de Turso
    - `BLOB_READ_WRITE_TOKEN` = token del almacén de fotos
+   - `APP_EDIT_PASSWORD` = contraseña compartida, larga y difícil de adivinar
+   - `FLASK_SECRET_KEY` = clave aleatoria de sesión (recomendado; puede dejarse sin definir)
 4. Para las fotos: en **Storage → Blob** crea un almacén (acceso público) y conéctalo al proyecto; Vercel añade `BLOB_READ_WRITE_TOKEN` automáticamente. También se puede crear desde la CLI: `vercel blob create-store fotos --access public --yes`.
 5. Deploy. La app queda en `https://tu-proyecto.vercel.app`.
 
@@ -63,6 +67,7 @@ Notas:
 
 - En Vercel las dos variables de Turso son **obligatorias**. Si falta alguna, la app responde `503` con una página que explica qué configurar; nunca intenta usar SQLite local en Vercel (el sistema de archivos es efímero).
 - Si falta `BLOB_READ_WRITE_TOKEN` en Vercel, la app sigue funcionando pero rechaza las subidas de fotos con un aviso; el resto de la aplicación funciona igual.
+- Si falta `APP_EDIT_PASSWORD`, la app permite consultar y descargar, pero bloquea las operaciones de escritura.
 - Al arrancar en bases existentes se agregan solas las columnas faltantes. La migración de dosis copia una vez las fórmulas de productos vinculados a sus insumos y no recalcula movimientos ni stock; conserva las tablas heredadas para no reconstruir tablas con referencias. En una base nueva no se crea un catálogo de productos aparte ni se precargan medicamentos.
 - Los archivos estáticos se sirven desde `public/` (Vercel los publica en su CDN y Flask los usa también en local).
 - `GET /salud` devuelve `{"status": "ok", "database": "…"}` si la base responde, o `503` si hay un problema de configuración o conexión.

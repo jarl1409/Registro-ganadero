@@ -33,6 +33,13 @@
         <a class="nav__link{% if active == 'dosis' %} is-active{% endif %}" href="{{ url_for('doses') }}"{% if active == 'dosis' %} aria-current="page"{% endif %}>Dosis</a>
         <a class="nav__link{% if active == 'insumos' %} is-active{% endif %}" href="{{ url_for('insumos') }}"{% if active == 'insumos' %} aria-current="page"{% endif %}>Insumos</a>
         <a class="nav__link{% if active == 'datos' %} is-active{% endif %}" href="{{ url_for('datos') }}"{% if active == 'datos' %} aria-current="page"{% endif %}>Datos</a>
+        {% if edit_authenticated %}
+        <form class="nav__auth-form" method="post" action="{{ url_for('edit_logout') }}">
+          <button class="nav__link nav__link--button" type="submit">Salir de edición</button>
+        </form>
+        {% else %}
+        <a class="nav__link{% if request.endpoint == 'edit_login' %} is-active{% endif %}" href="{{ url_for('edit_login', next=request.path) }}">Ingresar para editar</a>
+        {% endif %}
       </nav>
 
       <button class="operator" type="button" data-operator-button title="Cambiar el nombre de operador en este navegador">

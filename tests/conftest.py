@@ -27,13 +27,23 @@ def app(tmp_path, monkeypatch):
 
     from web import create_app
 
-    application = create_app({"TESTING": True})
+    application = create_app({
+        "TESTING": True,
+        "EDIT_PASSWORD": "test-shared-edit-password",
+        "SECRET_KEY": "test-session-signing-secret",
+    })
     return application
 
 
 @pytest.fixture
 def client(app):
-    return app.test_client()
+    test_client = app.test_client()
+    response = test_client.post(
+        "/acceso-edicion",
+        data={"password": "test-shared-edit-password", "next": "/"},
+    )
+    assert response.status_code == 302
+    return test_client
 
 
 @pytest.fixture

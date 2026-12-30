@@ -56,6 +56,53 @@ def test_empty_dashboard_health_assets_and_security_headers(client):
     assert "No encontramos esa página" in body(missing)
 
 
+def test_shared_edit_auth_keeps_reads_open_and_protects_mutations(app):
+    public = app.test_client()
+    dashboard = public.get("/")
+    assert dashboard.status_code == 200
+    assert 'href="/acceso-edicion?next=/"' in body(dashboard)
+    assert public.get("/exportar/respaldo.json").status_code == 200
+
+    blocked = public.post("/animales/nuevo", data={"ear_tag": "A-901"})
+    assert blocked.status_code == 302
+    assert blocked.headers["Location"].startswith("/acceso-edicion?")
+    assert _backup(public)["animales"] == []
+
+    wrong = public.post("/acceso-edicion", data={"password": "incorrecta", "next": "/"})
+    assert wrong.status_code == 401
+    assert "no coincide" in body(wrong)
+
+    logged_in = public.post(
+        "/acceso-edicion",
+        data={"password": "test-shared-edit-password", "next": "/dosis"},
+    )
+    assert logged_in.status_code == 302
+    assert logged_in.headers["Location"] == "/dosis"
+    created = public.post(
+        "/animales/nuevo",
+        data={
+            "ear_tag": "A-901", "name": "Brisa", "sex": "Hembra",
+            "breed": "Brahman", "birth_date": "", "entry_date": "",
+            "lot": "", "status": "Activo", "notes": "",
+        },
+    )
+    assert created.status_code == 302
+    assert len(_backup(public)["animales"]) == 1
+
+    logged_out = public.post("/salir-edicion")
+    assert logged_out.status_code == 302
+    assert public.post("/animales/1/eliminar").status_code == 302
+
+
+def test_edit_auth_fails_closed_when_password_is_not_configured(app):
+    unconfigured = app.test_client()
+    app.config["EDIT_PASSWORD"] = ""
+    assert unconfigured.get("/").status_code == 200
+    blocked = unconfigured.post("/dosis/nueva", data={"supply_id": "1"})
+    assert blocked.status_code == 503
+    assert "APP_EDIT_PASSWORD" in body(blocked)
+
+
 def test_create_animal_and_view_detail(client, add_animal):
     response = add_animal(
         " a-001 ",

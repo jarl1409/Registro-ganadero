@@ -250,6 +250,17 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   transition: background-color 0.18s ease, color 0.18s ease;
 }
 
+.nav__auth-form {
+  margin: 0;
+}
+
+.nav__link--button {
+  background: transparent;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
 .nav__link:hover {
   background: rgba(14, 117, 130, 0.08);
   color: var(--aqua-dark);
