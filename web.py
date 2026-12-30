@@ -834,15 +834,17 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
         quantity = domain.parse_supply_number(quantity_raw)
         if quantity is None:
             line_errors["quantity"] = "Cantidad mayor que 0."
-        unit_cost = domain.parse_supply_number(cost_raw, allow_zero=True)
-        if unit_cost is None:
-            line_errors["unit_cost"] = "Costo unitario mayor o igual que 0."
+        line_cost = domain.parse_supply_number(cost_raw, allow_zero=True)
+        if line_cost is None:
+            line_errors["unit_cost"] = "Costo total mayor o igual que 0."
         line["quantity"] = quantity
-        line["unit_cost"] = unit_cost
         line["supply_data"] = supply_data
-        if quantity is not None and unit_cost is not None:
-            line["line_cost"] = round(quantity * unit_cost, 4)
+        if quantity is not None and line_cost is not None:
+            line["line_cost"] = round(line_cost, 4)
             line["base_quantity"] = round(quantity * line["unit_factor"], 6)
+            line["unit_cost"] = (
+                round(line["line_cost"] / quantity, 8) if quantity else 0.0
+            )
             line["unit_cost_base"] = (
                 round(line["line_cost"] / line["base_quantity"], 8)
                 if line["base_quantity"]
@@ -851,6 +853,7 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
         else:
             line["line_cost"] = 0.0
             line["base_quantity"] = 0.0
+            line["unit_cost"] = 0.0
             line["unit_cost_base"] = 0.0
         for field, message in line_errors.items():
             errors[f"line_{len(lines)}_{field}"] = message
@@ -3425,7 +3428,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     "supply_id": item["supply_id"],
                     "presentation_id": item.get("presentation_id") or "",
                     "quantity_raw": domain.format_number_input(item["quantity"]),
-                    "unit_cost_raw": domain.format_number_input(item["unit_cost"]),
+                    "unit_cost_raw": domain.format_number_input(item["line_cost"]),
                     "new_name": "",
                     "new_category": "Medicina",
                     "new_unit": "ml",

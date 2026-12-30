@@ -2264,7 +2264,7 @@ def test_purchase_with_presentation_photo_total_and_recalculation(client):
         line_supply_id=str(supply_id),
         line_presentation_id=str(pres_id),
         line_quantity="2",
-        line_unit_cost="4000",
+        line_unit_cost="8000",
         photo=(io.BytesIO(PNG_BYTES), "factura.png"),
     )
     saved = client.post(
@@ -2337,7 +2337,7 @@ def test_purchase_with_presentation_photo_total_and_recalculation(client):
         line_new_category="Alimento",
         line_new_unit="kg",
         line_quantity="2",
-        line_unit_cost="90000",
+        line_unit_cost="180000",
     )
     inline_saved = client.post("/insumos/compras/nueva", data=inline)
     assert inline_saved.status_code == 302
@@ -2367,6 +2367,28 @@ def test_purchase_with_presentation_photo_total_and_recalculation(client):
     removed_pres = client.post(f"/insumos/presentaciones/{pres_id}/eliminar")
     assert removed_pres.status_code == 302
     assert _backup(client)["insumos_presentaciones"] == []
+
+
+def test_purchase_cost_is_total_for_the_entered_quantity(client):
+    created = _create_supply(client, name="Medicamento 500 ml", unit="ml")
+    supply_id = _supply_id_from(created)
+    saved = client.post(
+        "/insumos/compras/nueva",
+        data=_purchase_form(
+            total="100",
+            line_supply_id=str(supply_id),
+            line_quantity="500",
+            line_unit_cost="100",
+        ),
+    )
+    assert saved.status_code == 302
+    backup = _backup(client)
+    item = backup["compras_lineas"][0]
+    movement = backup["insumos_movimientos"][0]
+    assert item["base_quantity"] == 500.0
+    assert item["line_cost"] == 100.0
+    assert movement["quantity"] == 500.0
+    assert movement["unit_cost"] == 0.2
 
 
 def test_vaccinations_sync_automatic_supply_movements(client, add_animal):
@@ -2659,7 +2681,7 @@ def test_manual_movements_adjustments_negative_and_purchase_guard(client):
         total="200000",
         line_supply_id=str(supply_id),
         line_quantity="2",
-        line_unit_cost="100000",
+        line_unit_cost="200000",
     )
     saved = client.post("/insumos/compras/nueva", data=bought)
     assert saved.status_code == 302
@@ -2681,7 +2703,7 @@ def test_manual_movements_adjustments_negative_and_purchase_guard(client):
         total="50000",
         line_supply_id=str(supply_id),
         line_quantity="0.5",
-        line_unit_cost="100000",
+        line_unit_cost="50000",
     )
     blocked_edit = client.post(
         f"/insumos/compras/{purchase_id}/editar", data=too_low

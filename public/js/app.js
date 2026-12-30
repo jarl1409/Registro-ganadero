@@ -1474,9 +1474,19 @@
       var costInput = line.querySelector("[data-line-cost]");
       var subtotalEl = line.querySelector("[data-line-subtotal]");
       var baseEl = line.querySelector("[data-line-base]");
+      var quantityLabel = line.querySelector("[data-line-quantity-label]");
+      var costLabel = line.querySelector("[data-line-cost-label]");
       var quantity = parseAmount(qtyInput ? qtyInput.value : "");
       var cost = parseAmount(costInput ? costInput.value : "");
-      var subtotal = quantity !== null && cost !== null ? quantity * cost : 0;
+      var subtotal = quantity !== null && cost !== null ? cost : 0;
+      if (quantityLabel && quantityLabel.firstChild) {
+        quantityLabel.firstChild.nodeValue = parts.presentationName
+          ? "Cantidad de " + parts.presentationName + " "
+          : "Cantidad (" + (parts.unit || "unidades") + ") ";
+      }
+      if (costLabel && costLabel.firstChild) {
+        costLabel.firstChild.nodeValue = "Costo total de esta compra ";
+      }
       if (subtotalEl) {
         subtotalEl.textContent = formatMoney(subtotal);
       }
@@ -1491,7 +1501,7 @@
               (parts.presentationName ? parts.presentationName : "presentación");
           }
           if (baseQty > 0 && cost !== null) {
-            text += " · costo base " + formatMoney(subtotal / baseQty) + "/" + parts.unit;
+            text += " · costo por " + parts.unit + ": " + formatMoney(subtotal / baseQty);
           }
           baseEl.textContent = text;
         } else {

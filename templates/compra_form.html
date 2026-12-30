@@ -118,7 +118,7 @@
         </div>
 
         <div class="field purchase-line__qty">
-          <label for="line-qty-{{ idx }}">Cantidad <span class="req" aria-hidden="true">*</span></label>
+          <label for="line-qty-{{ idx }}" data-line-quantity-label>Cantidad <span class="req" aria-hidden="true">*</span></label>
           <input id="line-qty-{{ idx }}" name="line_quantity" type="number" inputmode="decimal" step="0.01" min="0" required
                  value="{{ line.quantity_raw }}" placeholder="Ej.: 2" data-line-quantity
                  class="{% if errors.get('line_' ~ idx ~ '_quantity') %}is-invalid{% endif %}">
@@ -126,12 +126,12 @@
         </div>
 
         <div class="field purchase-line__cost">
-          <label for="line-cost-{{ idx }}">Costo unitario <span class="req" aria-hidden="true">*</span></label>
+          <label for="line-cost-{{ idx }}" data-line-cost-label>Costo total de esta compra <span class="req" aria-hidden="true">*</span></label>
           <input id="line-cost-{{ idx }}" name="line_unit_cost" type="number" inputmode="decimal" step="0.01" min="0" required
-                 value="{{ line.unit_cost_raw }}" placeholder="Ej.: 45000" data-line-cost
+                 value="{{ line.unit_cost_raw }}" placeholder="Ej.: 100" data-line-cost
                  class="{% if errors.get('line_' ~ idx ~ '_unit_cost') %}is-invalid{% endif %}">
           {% if errors.get('line_' ~ idx ~ '_unit_cost') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_unit_cost') }}</p>{% endif %}
-          <p class="field-help" data-line-base></p>
+          <p class="field-help" data-line-base>Escribe aquí lo que pagaste en total por la cantidad de esta línea. El costo por unidad base se calcula automáticamente.</p>
         </div>
 
         <div class="purchase-line__subtotal">
@@ -223,12 +223,12 @@
         </select>
       </div>
       <div class="field purchase-line__qty">
-        <label>Cantidad <span class="req" aria-hidden="true">*</span></label>
+        <label data-line-quantity-label>Cantidad <span class="req" aria-hidden="true">*</span></label>
         <input name="line_quantity" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="Ej.: 2" data-line-quantity>
       </div>
       <div class="field purchase-line__cost">
-        <label>Costo unitario <span class="req" aria-hidden="true">*</span></label>
-        <input name="line_unit_cost" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="Ej.: 45000" data-line-cost>
+        <label data-line-cost-label>Costo total de esta compra <span class="req" aria-hidden="true">*</span></label>
+        <input name="line_unit_cost" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="Ej.: 100" data-line-cost>
         <p class="field-help" data-line-base></p>
       </div>
       <div class="purchase-line__subtotal">
