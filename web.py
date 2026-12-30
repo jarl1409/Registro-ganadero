@@ -358,7 +358,15 @@ def _supply_movements(conn, supply_id: int) -> list[dict]:
         FROM supply_movements m
         LEFT JOIN purchases p ON p.id = m.purchase_id
         WHERE m.supply_id = ?
-        ORDER BY m.date DESC, m.id DESC
+        ORDER BY m.date ASC,
+                 CASE m.kind
+                     WHEN 'apertura' THEN 0
+                     WHEN 'ajuste' THEN 1
+                     WHEN 'entrada' THEN 2
+                     WHEN 'salida' THEN 3
+                     ELSE 4
+                 END ASC,
+                 m.id ASC
         """,
         (supply_id,),
     )
