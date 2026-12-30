@@ -377,7 +377,7 @@
             refreshRows();
             var added = list.lastElementChild;
             var product = added
-              ? added.querySelector('input[name="san_vaccine_product"]')
+              ? added.querySelector('[name="san_vaccine_product"]')
               : null;
             if (product) {
               product.focus();

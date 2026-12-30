@@ -467,12 +467,16 @@
         </div>
         <div class="field">
           <label for="vacuna-product">Producto o vacuna <span class="req" aria-hidden="true">*</span></label>
-          <input id="vacuna-product" name="product" type="text" value="{{ vaccination_form.product }}" maxlength="120" required
-                 autocomplete="off" list="vacunas-existentes" data-product-input
-                 placeholder="{% if vaccine_suggestions %}Elige o escribe una vacuna{% else %}Ej.: Fiebre aftosa{% endif %}" class="{% if vaccination_errors.product %}is-invalid{% endif %}"
+          {% set has_medicine_selection = namespace(found=false) %}
+          {% for supply in medicine_supplies %}{% if vaccination_form.product == supply.name %}{% set has_medicine_selection.found = true %}{% endif %}{% endfor %}
+          <select id="vacuna-product" name="product" required data-product-input
+                 class="{% if vaccination_errors.product %}is-invalid{% endif %}"
                  {% if vaccination_errors.product %}aria-invalid="true" aria-describedby="vacuna-product-error"{% endif %}>
+            <option value="" disabled{% if not has_medicine_selection.found %} selected{% endif %}>Selecciona un insumo de Medicina</option>
+            {% for supply in medicine_supplies %}<option value="{{ supply.name }}"{% if vaccination_form.product == supply.name %} selected{% endif %}>{{ supply.name }} · {{ supply.unit }}</option>{% endfor %}
+          </select>
           {% if vaccination_errors.product %}<p class="field-error" id="vacuna-product-error">{{ vaccination_errors.product }}</p>{% endif %}
-          {% if vaccine_suggestions %}<p class="field-help">Elige una vacuna registrada o escribe una nueva.</p>{% endif %}
+          {% if medicine_supplies %}<p class="field-help">Solo se pueden elegir insumos de categoría Medicina.</p>{% else %}<p class="field-help">Primero crea un insumo en la categoría Medicina.</p>{% endif %}
         </div>
         <div class="form-grid">
           <div class="field" data-dose-field>

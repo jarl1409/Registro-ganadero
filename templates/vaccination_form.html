@@ -48,13 +48,16 @@
 
     <div class="field">
       <label for="edit-vacuna-product">Producto o vacuna <span class="req" aria-hidden="true">*</span></label>
-      <input id="edit-vacuna-product" name="product" type="text" value="{{ form.product }}" maxlength="120" required
-             autocomplete="off" list="vacunas-existentes" data-product-input
-             placeholder="{% if vaccine_suggestions %}Elige o escribe una vacuna{% else %}Ej.: Fiebre aftosa{% endif %}"
+      {% set has_medicine_selection = namespace(found=false) %}
+      {% for supply in medicine_supplies %}{% if form.product == supply.name %}{% set has_medicine_selection.found = true %}{% endif %}{% endfor %}
+      <select id="edit-vacuna-product" name="product" required data-product-input
              class="{% if errors.product %}is-invalid{% endif %}"
              {% if errors.product %}aria-invalid="true" aria-describedby="edit-vacuna-product-error"{% endif %}>
+        <option value="" disabled{% if not has_medicine_selection.found %} selected{% endif %}>Selecciona un insumo de Medicina</option>
+        {% for supply in medicine_supplies %}<option value="{{ supply.name }}"{% if form.product == supply.name %} selected{% endif %}>{{ supply.name }} · {{ supply.unit }}</option>{% endfor %}
+      </select>
       {% if errors.product %}<p class="field-error" id="edit-vacuna-product-error">{{ errors.product }}</p>{% endif %}
-      {% if vaccine_suggestions %}<p class="field-help">Elige una vacuna registrada o escribe una nueva.</p>{% endif %}
+      {% if medicine_supplies %}<p class="field-help">Solo se pueden elegir insumos de categoría Medicina.</p>{% else %}<p class="field-help">Primero crea un insumo en la categoría Medicina.</p>{% endif %}
     </div>
 
     <div class="form-grid">

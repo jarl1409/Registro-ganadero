@@ -53,22 +53,6 @@
   </article>
   <article class="stat-card">
     <div class="stat-card__top">
-      <span class="stat-card__label">Costo promedio ponderado</span>
-      <span class="stat-card__icon stat-card__icon--lagoon">{{ icon('trend', 20) }}</span>
-    </div>
-    <p class="stat-card__value">{% if snapshot.avg_cost is not none %}{{ snapshot.avg_cost|num(2) }}{% else %}—{% endif %} <small class="stat-card__unit">/{{ supply.unit }}</small></p>
-    <p class="stat-card__foot">{% if snapshot.avg_cost is not none %}Calculado con entradas y stock inicial{% else %}Registra una compra o costo inicial{% endif %}</p>
-  </article>
-  <article class="stat-card">
-    <div class="stat-card__top">
-      <span class="stat-card__label">Valor del stock</span>
-      <span class="stat-card__icon stat-card__icon--amber">{{ icon('tag', 20) }}</span>
-    </div>
-    <p class="stat-card__value">{% if snapshot.stock_value is not none %}{{ snapshot.stock_value|num(2) }}{% else %}—{% endif %}</p>
-    <p class="stat-card__foot">Stock actual × costo promedio</p>
-  </article>
-  <article class="stat-card">
-    <div class="stat-card__top">
       <span class="stat-card__label">Consumo del periodo</span>
       <span class="stat-card__icon stat-card__icon--rust">{{ icon('list', 20) }}</span>
     </div>

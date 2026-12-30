@@ -71,14 +71,6 @@
     {% block content %}{% endblock %}
   </main>
 
-  {% if vaccine_suggestions %}
-  <datalist id="vacunas-existentes">
-    {% for vacuna in vaccine_suggestions %}
-    <option value="{{ vacuna }}"></option>
-    {% endfor %}
-  </datalist>
-  {% endif %}
-
   {% if dose_catalog %}
   <div id="catalogo-dosis" data-catalogo="{{ dose_catalog|tojson|forceescape }}" hidden></div>
   {% endif %}

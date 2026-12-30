@@ -205,51 +205,56 @@ def _canonicalize_stored_products(conn, timestamp: str) -> None:
                 )
 
 
-def _canonicalize_sanitation(conn, sanitation: dict) -> dict:
-    supplies = db.fetch_all(conn, "SELECT name FROM supplies")
+def _canonicalize_sanitation(conn, sanitation: dict) -> tuple[dict, dict[str, str]]:
+    if not sanitation.get("vaccinated"):
+        return sanitation, {}
+
+    supplies = _medicine_supplies(conn)
+    valid_products = {
+        domain.normalize_product_key(supply.get("name")): supply.get("name")
+        for supply in supplies
+    }
+    selected_count = 0
     for vaccine in sanitation.get("vaccines") or []:
-        product = vaccine.get("product")
-        if product:
-            vaccine["product"] = domain.resolve_product_name(product, supplies)
-    return sanitation
-
-
-def _canonicalize_vaccination(conn, data: dict) -> dict:
-    if data.get("product"):
-        data["product"] = domain.resolve_product_name(
-            data["product"], db.fetch_all(conn, "SELECT name FROM supplies")
+        product = (vaccine.get("product") or "").strip()
+        has_other_data = any(
+            (vaccine.get(key) or "").strip()
+            for key in ("dose", "lot", "next_due_date")
         )
-    return data
+        if not product and not has_other_data:
+            continue
+        canonical = valid_products.get(domain.normalize_product_key(product))
+        if canonical:
+            vaccine["product"] = canonical
+            selected_count += 1
+        else:
+            return sanitation, {
+                "san_vaccine_product": "Elige una vacuna de los insumos de categoría Medicina."
+            }
+    if not selected_count:
+        return sanitation, {
+            "san_vaccine_product": "Elige al menos un insumo de categoría Medicina."
+        }
+    return sanitation, {}
 
 
-def _vaccine_suggestions(conn) -> list[str]:
-    """Nombres usados e insumos con fórmula, únicos y sin «Vacunación»."""
-    rows = db.fetch_all(
+def _medicine_supplies(conn) -> list[dict]:
+    return db.fetch_all(
         conn,
-        """
-        SELECT product FROM vaccinations
-        WHERE TRIM(product) <> ''
-        ORDER BY updated_at DESC, id DESC
-        """,
+        "SELECT id, name, unit FROM supplies WHERE category = 'Medicina' ORDER BY name COLLATE NOCASE ASC",
     )
-    supplies = db.fetch_all(conn, "SELECT name FROM supplies")
-    seen: set[str] = set()
-    names: list[str] = []
-    for row in rows:
-        name = domain.resolve_product_name(row.get("product"), supplies)
-        key = domain.normalize_product_key(name)
-        if not key or key == "vacunacion" or key in seen:
-            continue
-        seen.add(key)
-        names.append(name)
-    for product in _dose_catalog_supplies(conn):
-        name = domain.clean_line(product.get("name"), 120)
-        key = domain.normalize_product_key(name)
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        names.append(name)
-    return names
+
+
+def _canonicalize_vaccination(conn, data: dict) -> tuple[dict, bool]:
+    supplies = _medicine_supplies(conn)
+    canonical = domain.resolve_product_name(data.get("product"), supplies)
+    data["product"] = canonical
+    allowed = any(
+        domain.normalize_product_key(supply.get("name"))
+        == domain.normalize_product_key(canonical)
+        for supply in supplies
+    )
+    return data, allowed
 
 
 def _pending_animals_for_date(conn, weight_date: str) -> list[dict]:
@@ -1304,7 +1309,7 @@ def _animal_detail_context(conn, animal: dict, **overrides) -> dict:
         "sanitation_form": _default_sanitation_form(),
         "vaccination_form": _default_vaccination_form(),
         "vaccination_errors": {},
-        "vaccine_suggestions": _vaccine_suggestions(conn),
+        "medicine_supplies": _medicine_supplies(conn),
         "dose_catalog": _dose_catalog_payload(conn),
         "dose_weight_kg": metrics["last"]["kg"] if metrics["last"] else "",
     }
@@ -1344,7 +1349,7 @@ def _quick_weight_context(
         "saved_vaccinations": saved_vaccinations,
         "pending_animals": pending_animals,
         "sanitation_form": sanitation_form or _default_sanitation_form(),
-        "vaccine_suggestions": _vaccine_suggestions(conn),
+        "medicine_supplies": _medicine_supplies(conn),
         "dose_catalog": _dose_catalog_payload(conn),
     }
 
@@ -1360,7 +1365,8 @@ def _store_new_weight(
     sanitation, san_errors = domain.validate_sanitation_form(
         form, weight_date=weight_date
     )
-    sanitation = _canonicalize_sanitation(conn, sanitation)
+    sanitation, medicine_errors = _canonicalize_sanitation(conn, sanitation)
+    san_errors.update(medicine_errors)
     errors.update(san_errors)
     photo = None
     if not errors:
@@ -2195,7 +2201,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             (weight_id,),
         )
 
-        suggestions = _vaccine_suggestions(conn)
+        medicine_supplies = _medicine_supplies(conn)
         catalog = _dose_catalog_payload(conn)
 
         if request.method == "GET":
@@ -2215,7 +2221,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 sanitation_form=_sanitation_form_from_row(
                     existing_sanitation, _weight_vaccinations(conn, weight_id)
                 ),
-                vaccine_suggestions=suggestions,
+                medicine_supplies=medicine_supplies,
                 dose_catalog=catalog,
                 errors={},
             )
@@ -2227,7 +2233,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         sanitation, san_errors = domain.validate_sanitation_form(
             request.form, weight_date=weight_date
         )
-        sanitation = _canonicalize_sanitation(conn, sanitation)
+        sanitation, medicine_errors = _canonicalize_sanitation(conn, sanitation)
+        san_errors.update(medicine_errors)
         errors.update(san_errors)
         photo = None
         if not errors:
@@ -2253,7 +2260,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     animal=animal_ref,
                     form={**data, "photo_url": weight.get("photo_url") or ""},
                     sanitation_form=sanitation,
-                    vaccine_suggestions=suggestions,
+                    medicine_supplies=medicine_supplies,
                     dose_catalog=catalog,
                     errors=errors,
                 ),
@@ -2283,7 +2290,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     animal=animal_ref,
                     form={**data, "photo_url": old_photo},
                     sanitation_form=sanitation,
-                    vaccine_suggestions=suggestions,
+                    medicine_supplies=medicine_supplies,
                     dose_catalog=catalog,
                     errors=errors,
                 ),
@@ -2324,7 +2331,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     animal=animal_ref,
                     form={**data, "photo_url": old_photo},
                     sanitation_form=sanitation,
-                    vaccine_suggestions=suggestions,
+                    medicine_supplies=medicine_supplies,
                     dose_catalog=catalog,
                     errors=errors,
                 ),
@@ -2390,7 +2397,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         conn = _request_db()
         animal = _animal_or_404(conn, animal_id)
         data, errors = domain.validate_vaccination_form(request.form)
-        data = _canonicalize_vaccination(conn, data)
+        data, medicine_product_valid = _canonicalize_vaccination(conn, data)
+        if data["product"] and not medicine_product_valid:
+            errors["product"] = "Elige un insumo existente de categoría Medicina."
         if not errors:
             timestamp = domain.now_iso()
             db.execute_write(
@@ -2435,7 +2444,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             "name": vaccination["animal_name"],
         }
 
-        suggestions = _vaccine_suggestions(conn)
+        medicine_supplies = _medicine_supplies(conn)
         catalog = _dose_catalog_payload(conn)
         latest_weight = db.fetch_one(
             conn,
@@ -2465,13 +2474,15 @@ def create_app(test_config: dict | None = None) -> Flask:
                 animal=animal_ref,
                 form=form,
                 errors={},
-                vaccine_suggestions=suggestions,
+                medicine_supplies=medicine_supplies,
                 dose_catalog=catalog,
                 dose_weight_kg=dose_weight_kg,
             )
 
         data, errors = domain.validate_vaccination_form(request.form)
-        data = _canonicalize_vaccination(conn, data)
+        data, medicine_product_valid = _canonicalize_vaccination(conn, data)
+        if data["product"] and not medicine_product_valid:
+            errors["product"] = "Elige un insumo existente de categoría Medicina."
         if errors:
             vaccination_view = {**vaccination, **data, "id": vaccination_id}
             return (
@@ -2482,7 +2493,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     animal=animal_ref,
                     form=data,
                     errors=errors,
-                    vaccine_suggestions=suggestions,
+                    medicine_supplies=medicine_supplies,
                     dose_catalog=catalog,
                     dose_weight_kg=dose_weight_kg,
                 ),
