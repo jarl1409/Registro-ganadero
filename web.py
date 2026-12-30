@@ -1536,6 +1536,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         fecha_input=domain.date_to_input,
         fecha_iso=domain.date_to_iso_input,
         num=domain.format_number,
+        cantidad=domain.format_quantity,
         signo=domain.format_signed,
         edad=domain.age_short,
         edad_larga=domain.age_long,

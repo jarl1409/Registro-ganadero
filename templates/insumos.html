@@ -68,19 +68,11 @@
       <dl class="supply-card__stats">
         <div>
           <dt>Stock actual</dt>
-          <dd class="{% if snap.status == 'out' %}text-down{% endif %}">{{ snap.stock|num(2) }} <small>{{ supply.unit }}</small></dd>
+          <dd class="{% if snap.status == 'out' %}text-down{% endif %}">{{ snap.stock|cantidad }} <small>{{ supply.unit }}</small></dd>
         </div>
         <div>
           <dt>Stock mínimo</dt>
-          <dd>{{ supply.min_stock|num(2) }} <small>{{ supply.unit }}</small></dd>
-        </div>
-        <div>
-          <dt>Costo promedio</dt>
-          <dd>{% if snap.avg_cost is not none %}{{ snap.avg_cost|num(2) }} <small>/{{ supply.unit }}</small>{% else %}—{% endif %}</dd>
-        </div>
-        <div>
-          <dt>Valor del stock</dt>
-          <dd>{% if snap.stock_value is not none %}{{ snap.stock_value|num(2) }}{% else %}—{% endif %}</dd>
+          <dd>{{ supply.min_stock|cantidad }} <small>{{ supply.unit }}</small></dd>
         </div>
       </dl>
       <p class="supply-card__meta">
