@@ -17,9 +17,9 @@ FILTROS_ESTADO = ("Activo", "Vendido", "Fallecido", "Todos")
 MAX_KG = 3000.0
 ALERT_WINDOW_DAYS = 30
 OPERADOR_POR_DEFECTO = "Sin identificar"
-PRODUCT_FORMULA_TYPES = ("none", "linear", "options")
-PRODUCT_ROUNDING = ("integer", "half", "decimal")
-PRODUCT_ROUNDING_LABELS = {
+DOSE_FORMULA_TYPES = ("none", "linear", "options")
+DOSE_ROUNDING = ("integer", "half", "decimal")
+DOSE_ROUNDING_LABELS = {
     "integer": "a ml enteros",
     "half": "a medio ml",
     "decimal": "a un decimal",
@@ -714,60 +714,6 @@ def describe_product_formula(product: dict) -> str:
     return "Sin fórmula (solo texto libre)"
 
 
-def validate_product_form(form: dict) -> tuple[dict, dict]:
-    """Valida el formulario de un producto o medicamento del catálogo."""
-    formula_type = clean_line(form.get("formula_type"), 20) or "none"
-    rounding = clean_line(form.get("rounding"), 20) or "integer"
-    if formula_type not in PRODUCT_FORMULA_TYPES:
-        formula_type = "none"
-    if rounding not in PRODUCT_ROUNDING:
-        rounding = "integer"
-
-    name = clean_line(form.get("name"), 120)
-    own_key = normalize_product_key(name)
-    data = {
-        "name": name,
-        "formula_type": formula_type,
-        "dose_ml": None,
-        "per_kg": None,
-        "options": "",
-        "rounding": rounding,
-        "is_active": _is_checked(form.get("is_active")),
-    }
-    errors: dict[str, str] = {}
-
-    if not data["name"]:
-        errors["name"] = "El nombre del producto es obligatorio."
-    elif own_key == "vacunacion":
-        errors["name"] = "Ese nombre está reservado; usa el nombre real del producto."
-
-    if formula_type == "linear":
-        for field, label in (("dose_ml", "La dosis en ml"), ("per_kg", "Los kg")):
-            raw = clean_line(form.get(field), 20).replace(",", ".")
-            value = None
-            if raw:
-                try:
-                    value = float(raw)
-                except ValueError:
-                    value = None
-            if not raw:
-                errors[field] = f"{label} es obligatorio para fórmula proporcional."
-            elif value is None or not math.isfinite(value) or value <= 0:
-                errors[field] = f"{label} debe ser mayor que 0."
-            else:
-                data[field] = round(value, 4)
-    elif formula_type == "options":
-        options, invalid = parse_product_options(form.get("options"))
-        if invalid:
-            errors["options"] = "Escribe solo números positivos separados por coma (ej.: 15, 20)."
-        elif not options:
-            errors["options"] = "Agrega al menos una dosis fija en ml (ej.: 15, 20)."
-        else:
-            data["options"] = ", ".join(format_ml_number(option) for option in options)
-
-    return data, errors
-
-
 def _operator(value: object) -> str:
     return clean_line(value, 100) or OPERADOR_POR_DEFECTO
 
@@ -1198,8 +1144,6 @@ def validate_supply_form(form: dict) -> tuple[dict, dict]:
     unit = clean_line(form.get("unit"), 10) or "ml"
     if unit not in SUPPLY_UNITS:
         unit = "ml"
-    product_raw = clean_line(form.get("product_id"), 20)
-    product_id = int(product_raw) if product_raw.isdigit() else None
     min_raw = clean_line(form.get("min_stock"), 30)
     min_stock = 0.0
     errors: dict[str, str] = {}
@@ -1208,7 +1152,11 @@ def validate_supply_form(form: dict) -> tuple[dict, dict]:
         "category": category,
         "unit": unit,
         "min_stock": 0.0,
-        "product_id": product_id,
+        "formula_type": "none",
+        "dose_ml": None,
+        "per_kg": None,
+        "options": "",
+        "rounding": "integer",
         "notes": clean_block(form.get("notes"), 500),
         "initial_quantity": None,
         "initial_unit_cost": None,
@@ -1216,6 +1164,11 @@ def validate_supply_form(form: dict) -> tuple[dict, dict]:
     }
     if not data["name"]:
         errors["name"] = "El nombre del insumo es obligatorio."
+    if category == "Medicina" and unit in ("ml", "L"):
+        formula_data, formula_errors = validate_formula_fields(form)
+        for field in ("formula_type", "dose_ml", "per_kg", "options", "rounding"):
+            data[field] = formula_data[field]
+        errors.update(formula_errors)
     if min_raw:
         parsed = parse_supply_number(min_raw, allow_zero=True)
         if parsed is None:
@@ -1249,6 +1202,46 @@ def validate_supply_form(form: dict) -> tuple[dict, dict]:
             data["initial_date"] = parsed_date.isoformat()
     if data["initial_quantity"] and not data["initial_date"] and "initial_date" not in errors:
         errors["initial_date"] = "Indica la fecha del stock inicial."
+    return data, errors
+
+
+def validate_formula_fields(form: dict) -> tuple[dict, dict]:
+    """Valida la fórmula de dosis de un insumo elegible para medicación."""
+    formula_type = clean_line(form.get("formula_type"), 20) or "none"
+    rounding = clean_line(form.get("rounding"), 20) or "integer"
+    if formula_type not in DOSE_FORMULA_TYPES:
+        formula_type = "none"
+    if rounding not in DOSE_ROUNDING:
+        rounding = "integer"
+    data = {
+        "formula_type": formula_type,
+        "dose_ml": None,
+        "per_kg": None,
+        "options": "",
+        "rounding": rounding,
+    }
+    errors: dict[str, str] = {}
+    if formula_type == "linear":
+        for field, label in (("dose_ml", "La dosis en ml"), ("per_kg", "Los kg")):
+            raw = clean_line(form.get(field), 20).replace(",", ".")
+            try:
+                value = float(raw) if raw else None
+            except ValueError:
+                value = None
+            if not raw:
+                errors[field] = f"{label} es obligatorio para fórmula proporcional."
+            elif value is None or not math.isfinite(value) or value <= 0:
+                errors[field] = f"{label} debe ser mayor que 0."
+            else:
+                data[field] = round(value, 4)
+    elif formula_type == "options":
+        options, invalid = parse_product_options(form.get("options"))
+        if invalid:
+            errors["options"] = "Escribe solo números positivos separados por coma (ej.: 15, 20)."
+        elif not options:
+            errors["options"] = "Agrega al menos una dosis fija en ml (ej.: 15, 20)."
+        else:
+            data["options"] = ", ".join(format_ml_number(option) for option in options)
     return data, errors
 
 

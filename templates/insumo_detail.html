@@ -15,7 +15,7 @@
     <p class="eyebrow">{{ supply.category }} · Unidad base: {{ supply.unit }}</p>
     <h1>{{ supply.name }}</h1>
     <p class="lede">
-      {% if supply.product_name %}Vinculado al producto <a href="{{ url_for('products') }}#producto-{{ supply.product_id }}">{{ supply.product_name }}</a>.{% else %}Sin producto vinculado en el catálogo.{% endif %}
+      {% if supply.category == 'Medicina' and supply.unit in ('ml', 'L') %}Fórmula de dosis: {{ supply.formula_description }} · <a href="{{ url_for('doses') }}#insumo-{{ supply.id }}">Editar fórmula</a>.{% endif %}
       {% if supply.notes %}<br>{{ supply.notes }}{% endif %}
     </p>
   </div>

@@ -389,7 +389,7 @@
   }
 
   function readProductCatalog() {
-    var node = document.getElementById("catalogo-productos");
+    var node = document.getElementById("catalogo-dosis");
     if (!node) {
       return [];
     }
@@ -1655,6 +1655,21 @@
     updateTotals();
   }
 
+  function setupSupplyDoseFields() {
+    var section = document.querySelector("[data-supply-dose-fields]");
+    var category = document.getElementById("insumo-category");
+    var unit = document.getElementById("insumo-unit");
+    if (!section || !category || !unit) {
+      return;
+    }
+    function refresh() {
+      section.hidden = category.value !== "Medicina" || (unit.value !== "ml" && unit.value !== "L");
+    }
+    category.addEventListener("change", refresh);
+    unit.addEventListener("change", refresh);
+    refresh();
+  }
+
   function setupPhotoDialog() {
     var dialog = document.getElementById("photo-dialog");
     if (!dialog || typeof dialog.showModal !== "function") {
@@ -1935,6 +1950,7 @@
     setupPhotoPickers();
     setupPhotoDialog();
     setupPurchaseForm();
+    setupSupplyDoseFields();
     setupCharts();
   }
 

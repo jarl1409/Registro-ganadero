@@ -84,7 +84,7 @@
         </div>
       </dl>
       <p class="supply-card__meta">
-        {% if supply.product_name %}<span>Producto: {{ supply.product_name }}</span>{% endif %}
+        {% if supply.category == 'Medicina' and supply.unit in ('ml', 'L') and supply.formula_type != 'none' %}<span>Dosis: {{ supply.formula_description }}</span>{% endif %}
         <span>{{ snap.movements_count }} movimiento{{ 's' if snap.movements_count != 1 }}</span>
       </p>
       <div class="supply-card__actions">

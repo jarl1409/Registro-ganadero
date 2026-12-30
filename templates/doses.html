@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Dosis de insumos{% endblock %}
+
+{% macro formula_fields(f, errs, prefix) %}
+<div class="form-grid">
+  <div class="field">
+    <label for="{{ prefix }}-formula-type">Tipo de fórmula</label>
+    <select id="{{ prefix }}-formula-type" name="formula_type">
+      <option value="none"{% if f.formula_type == 'none' %} selected{% endif %}>Sin fórmula (solo texto libre)</option>
+      <option value="linear"{% if f.formula_type == 'linear' %} selected{% endif %}>Proporcional al peso</option>
+      <option value="options"{% if f.formula_type == 'options' %} selected{% endif %}>Opciones fijas (ml)</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="{{ prefix }}-rounding">Redondeo</label>
+    <select id="{{ prefix }}-rounding" name="rounding">
+      <option value="integer"{% if f.rounding != 'half' and f.rounding != 'decimal' %} selected{% endif %}>A ml enteros</option>
+      <option value="half"{% if f.rounding == 'half' %} selected{% endif %}>A medio ml</option>
+      <option value="decimal"{% if f.rounding == 'decimal' %} selected{% endif %}>A un decimal</option>
+    </select>
+  </div>
+</div>
+<div class="form-grid">
+  <div class="field"><label for="{{ prefix }}-dose">Dosis (ml)</label><input id="{{ prefix }}-dose" name="dose_ml" type="number" step="0.01" min="0.01" value="{{ f.dose_ml }}" placeholder="Ej.: 1">{% if errs.get('dose_ml') %}<p class="field-error">{{ errs.dose_ml }}</p>{% endif %}</div>
+  <div class="field"><label for="{{ prefix }}-kg">Por cada (kg)</label><input id="{{ prefix }}-kg" name="per_kg" type="number" step="0.01" min="0.01" value="{{ f.per_kg }}" placeholder="Ej.: 40">{% if errs.get('per_kg') %}<p class="field-error">{{ errs.per_kg }}</p>{% endif %}</div>
+</div>
+<p class="field-help">Para fórmula proporcional, indica los ml por cada kg. Ej.: 1 ml por cada 40 kg.</p>
+<div class="field"><label for="{{ prefix }}-options">Opciones fijas (ml)</label><input id="{{ prefix }}-options" name="options" type="text" value="{{ f.options }}" maxlength="200" placeholder="Ej.: 15, 20">{% if errs.get('options') %}<p class="field-error">{{ errs.options }}</p>{% endif %}</div>
+{% endmacro %}
+
+{% block content %}
+<section class="page-head">
+  <div><p class="eyebrow">Configuración de medicamentos</p><h1>Dosis de insumos</h1><p class="lede">Edita desde aquí la fórmula sugerida de cada insumo Medicina en ml o L. La fórmula se guarda en la ficha del insumo y se usa en vacunaciones y saneamientos.</p></div>
+  <div class="page-head__actions"><a class="btn btn--ghost" href="{{ url_for('insumos') }}">Ver insumos</a></div>
+</section>
+
+<div class="products-grid">
+{% for supply in supplies %}
+{% set f = edit_form if edit_id == supply.id else supply.dose_form %}
+{% set errs = errors if edit_id == supply.id else {} %}
+<details class="card product-card product-card--accordion{% if f.formula_type == 'none' %} is-inactive{% endif %}" name="dosis-por-insumo" id="insumo-{{ supply.id }}"{% if edit_id == supply.id %} open{% endif %}>
+  <summary class="product-card__summary">
+    <div class="product-card__head"><div><p class="eyebrow">{{ supply.category }} · {{ supply.unit }}</p><h2>{{ supply.name }}</h2></div><span class="chip chip--{{ 'later' if f.formula_type != 'none' else 'neutral' }}">{{ 'Con sugerencia' if f.formula_type != 'none' else 'Sin sugerencia' }}</span></div>
+    <p class="product-card__formula">{{ icon('syringe', 16) }} <span>{{ supply.description }}</span></p>
+  </summary>
+  <div class="product-card__body">
+    {% if errs %}<div class="form-alert form-alert--small" role="alert">{{ icon('alert', 16) }} Revisa los campos marcados antes de guardar.</div>{% endif %}
+    <form class="form" method="post" action="{{ url_for('dose_edit', supply_id=supply.id) }}">
+      {{ formula_fields(f, errs, 'dosis-' ~ supply.id) }}
+      <div class="form-actions"><button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} Guardar fórmula</button><a class="btn btn--ghost" href="{{ url_for('insumo_edit', supply_id=supply.id) }}">Editar ficha del insumo</a></div>
+    </form>
+  </div>
+</details>
+{% else %}
+<div class="card empty empty--compact"><h3>No hay insumos de Medicina en ml o L</h3><p>Registra primero un insumo elegible desde Inventario para configurar sus dosis.</p><a class="btn btn--primary" href="{{ url_for('insumo_new') }}">Crear insumo</a></div>
+{% endfor %}
+</div>
+{% endblock %}

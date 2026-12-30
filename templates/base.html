@@ -30,7 +30,7 @@
       <nav class="nav" aria-label="Navegación principal">
         <a class="nav__link{% if active == 'dashboard' %} is-active{% endif %}" href="{{ url_for('dashboard') }}"{% if active == 'dashboard' %} aria-current="page"{% endif %}>Panel</a>
         <a class="nav__link{% if active == 'animals' %} is-active{% endif %}" href="{{ url_for('animals_list') }}"{% if active == 'animals' %} aria-current="page"{% endif %}>Animales</a>
-        <a class="nav__link{% if active == 'productos' %} is-active{% endif %}" href="{{ url_for('products') }}"{% if active == 'productos' %} aria-current="page"{% endif %}>Dosis</a>
+        <a class="nav__link{% if active == 'dosis' %} is-active{% endif %}" href="{{ url_for('doses') }}"{% if active == 'dosis' %} aria-current="page"{% endif %}>Dosis</a>
         <a class="nav__link{% if active == 'insumos' %} is-active{% endif %}" href="{{ url_for('insumos') }}"{% if active == 'insumos' %} aria-current="page"{% endif %}>Insumos</a>
         <a class="nav__link{% if active == 'datos' %} is-active{% endif %}" href="{{ url_for('datos') }}"{% if active == 'datos' %} aria-current="page"{% endif %}>Datos</a>
       </nav>
@@ -72,8 +72,8 @@
   </datalist>
   {% endif %}
 
-  {% if product_catalog %}
-  <div id="catalogo-productos" data-catalogo="{{ product_catalog|tojson|forceescape }}" hidden></div>
+  {% if dose_catalog %}
+  <div id="catalogo-dosis" data-catalogo="{{ dose_catalog|tojson|forceescape }}" hidden></div>
   {% endif %}
 
   <footer class="footer">

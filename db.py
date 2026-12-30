@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from datetime import datetime, timezone
 from pathlib import Path
 
 DB_INTEGRITY_ERRORS: tuple[type[Exception], ...] = (sqlite3.IntegrityError,)
@@ -108,22 +107,6 @@ CREATE INDEX IF NOT EXISTS idx_weight_sanitation_weight
 CREATE INDEX IF NOT EXISTS idx_weight_sanitation_animal
     ON weight_sanitation (animal_id);
 
-CREATE TABLE IF NOT EXISTS products (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
-    aliases TEXT NOT NULL DEFAULT '',
-    formula_type TEXT NOT NULL DEFAULT 'none'
-        CHECK (formula_type IN ('none', 'linear', 'options')),
-    dose_ml REAL,
-    per_kg REAL,
-    options TEXT NOT NULL DEFAULT '',
-    rounding TEXT NOT NULL DEFAULT 'integer'
-        CHECK (rounding IN ('integer', 'half', 'decimal')),
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS supplies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL COLLATE NOCASE UNIQUE,
@@ -132,7 +115,13 @@ CREATE TABLE IF NOT EXISTS supplies (
     unit TEXT NOT NULL DEFAULT 'ml'
         CHECK (unit IN ('kg', 'g', 'L', 'ml', 'unidad', 'dosis')),
     min_stock REAL NOT NULL DEFAULT 0,
-    product_id INTEGER UNIQUE REFERENCES products(id) ON DELETE SET NULL,
+    formula_type TEXT NOT NULL DEFAULT 'none'
+        CHECK (formula_type IN ('none', 'linear', 'options')),
+    dose_ml REAL,
+    per_kg REAL,
+    options TEXT NOT NULL DEFAULT '',
+    rounding TEXT NOT NULL DEFAULT 'integer'
+        CHECK (rounding IN ('integer', 'half', 'decimal')),
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -327,103 +316,47 @@ def _ensure_vaccination_weight_id_column(connection) -> None:
     connection.commit()
 
 
-DEFAULT_PRODUCTS = (
-    {
-        "name": "Delcinfox",
-        "aliases": "",
-        "formula_type": "linear",
-        "dose_ml": 1.0,
-        "per_kg": 40.0,
-        "options": "",
-        "rounding": "integer",
-    },
-    {
-        "name": "Imidocarb-LH",
-        "aliases": "",
-        "formula_type": "linear",
-        "dose_ml": 2.5,
-        "per_kg": 100.0,
-        "options": "",
-        "rounding": "integer",
-    },
-    {
-        "name": "Oxitetraciclina",
-        "aliases": "",
-        "formula_type": "options",
-        "dose_ml": None,
-        "per_kg": None,
-        "options": "15, 20",
-        "rounding": "integer",
-    },
-)
-
-
-def _seed_default_products(connection) -> None:
-    """Crea el catálogo inicial y unifica variantes antiguas una sola vez.
-
-    Si la tabla ya tiene productos no toca nada: así se respetan los cambios
-    que haga el usuario desde la pantalla de Productos y fórmulas.
-    """
-    existing = connection.execute("SELECT COUNT(*) FROM products").fetchone()
-    count = existing[0] if existing else 0
-    if count:
+def _ensure_supply_formula_columns(connection) -> None:
+    """Migra una sola vez las fórmulas del catálogo a los insumos vinculados."""
+    cursor = connection.execute("PRAGMA table_info(supplies)")
+    try:
+        columns = {row[1] for row in cursor.fetchall()}
+    finally:
+        cursor.close()
+    formula_columns = {
+        "formula_type": "TEXT NOT NULL DEFAULT 'none'",
+        "dose_ml": "REAL",
+        "per_kg": "REAL",
+        "options": "TEXT NOT NULL DEFAULT ''",
+        "rounding": "TEXT NOT NULL DEFAULT 'integer'",
+    }
+    missing = [name for name in formula_columns if name not in columns]
+    if not missing:
         return
-    timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    for product in DEFAULT_PRODUCTS:
+    for name in missing:
+        connection.execute(f"ALTER TABLE supplies ADD COLUMN {name} {formula_columns[name]}")
+    # Es la señal de primera ejecución en una base antigua. En bases nuevas
+    # las columnas ya vienen en SCHEMA y este UPDATE no vuelve a ejecutarse.
+    tables = {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+    }
+    if "products" in tables and "product_id" in columns:
         connection.execute(
             """
-            INSERT INTO products
-                (name, aliases, formula_type, dose_ml, per_kg, options, rounding,
-                 is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-            """,
-            (
-                product["name"],
-                product["aliases"],
-                product["formula_type"],
-                product["dose_ml"],
-                product["per_kg"],
-                product["options"],
-                product["rounding"],
-                timestamp,
-                timestamp,
-            ),
+            UPDATE supplies
+            SET formula_type = COALESCE((SELECT CASE WHEN p.is_active THEN p.formula_type ELSE 'none' END
+                                         FROM products p WHERE p.id = supplies.product_id), 'none'),
+                dose_ml = (SELECT p.dose_ml FROM products p WHERE p.id = supplies.product_id),
+                per_kg = (SELECT p.per_kg FROM products p WHERE p.id = supplies.product_id),
+                options = COALESCE((SELECT p.options FROM products p WHERE p.id = supplies.product_id), ''),
+                rounding = COALESCE((SELECT p.rounding FROM products p WHERE p.id = supplies.product_id), 'integer')
+            WHERE product_id IS NOT NULL
+            """
         )
-    _canonicalize_legacy_products(connection, timestamp)
     connection.commit()
-
-
-def _canonicalize_legacy_products(connection, timestamp: str) -> None:
-    """Renombra a su nombre canónico las variantes guardadas antes del catálogo."""
-    import domain
-
-    rows = connection.execute("SELECT * FROM products").fetchall()
-    products = [
-        {
-            "id": row["id"] if hasattr(row, "keys") else row[0],
-            "name": row["name"] if hasattr(row, "keys") else row[1],
-            "aliases": row["aliases"] if hasattr(row, "keys") else row[2],
-        }
-        for row in rows
-    ]
-    for table, column in (
-        ("vaccinations", "product"),
-        ("weight_sanitation", "vaccine_product"),
-    ):
-        cursor = connection.execute(
-            f"SELECT DISTINCT {column} AS value FROM {table} WHERE TRIM({column}) <> ''"
-        )
-        try:
-            values = [row["value"] if hasattr(row, "keys") else row[0] for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-        for raw in values:
-            canonical = domain.resolve_product_name(raw, products)
-            if canonical and canonical != raw:
-                connection.execute(
-                    f"UPDATE {table} SET {column} = ? WHERE {column} = ?",
-                    (canonical, raw),
-                )
 
 
 def init_db() -> None:
@@ -441,7 +374,7 @@ def init_db() -> None:
         _ensure_weight_photo_column(connection)
         _ensure_animal_entry_date_column(connection)
         _ensure_vaccination_weight_id_column(connection)
-        _seed_default_products(connection)
+        _ensure_supply_formula_columns(connection)
     finally:
         connection.close()
 

@@ -1962,6 +1962,19 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   padding: 28px 30px;
 }
 
+.supply-dose-fields {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.supply-dose-fields[hidden] {
+  display: none;
+}
+
 .form-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
@@ -3862,7 +3875,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .product-card__summary:focus-visible {
   outline: 3px solid var(--aqua);
   outline-offset: -3px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius);
 }
 
 .product-card__body {

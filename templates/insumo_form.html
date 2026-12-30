@@ -1,6 +1,24 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 
+{% macro formula_fields(f, errs, prefix) %}
+<div class="field">
+  <label for="{{ prefix }}-formula-type">Tipo de fórmula</label>
+  <select id="{{ prefix }}-formula-type" name="formula_type">
+    <option value="none"{% if f.formula_type == 'none' %} selected{% endif %}>Sin fórmula (solo texto libre)</option>
+    <option value="linear"{% if f.formula_type == 'linear' %} selected{% endif %}>Proporcional al peso</option>
+    <option value="options"{% if f.formula_type == 'options' %} selected{% endif %}>Opciones fijas (ml)</option>
+  </select>
+</div>
+<div class="form-grid">
+  <div class="field"><label for="{{ prefix }}-dose">Dosis (ml)</label><input id="{{ prefix }}-dose" name="dose_ml" type="number" step="0.01" min="0.01" value="{{ f.dose_ml }}" placeholder="Ej.: 1">{% if errs.get('dose_ml') %}<p class="field-error">{{ errs.dose_ml }}</p>{% endif %}</div>
+  <div class="field"><label for="{{ prefix }}-kg">Por cada (kg)</label><input id="{{ prefix }}-kg" name="per_kg" type="number" step="0.01" min="0.01" value="{{ f.per_kg }}" placeholder="Ej.: 40">{% if errs.get('per_kg') %}<p class="field-error">{{ errs.per_kg }}</p>{% endif %}</div>
+</div>
+<p class="field-help">Para fórmula proporcional, indica los ml por cada kg. Ej.: 1 ml por cada 40 kg.</p>
+<div class="field"><label for="{{ prefix }}-options">Opciones fijas (ml)</label><input id="{{ prefix }}-options" name="options" type="text" value="{{ f.options }}" maxlength="200" placeholder="Ej.: 15, 20">{% if errs.get('options') %}<p class="field-error">{{ errs.options }}</p>{% endif %}</div>
+<div class="field"><label for="{{ prefix }}-rounding">Redondeo</label><select id="{{ prefix }}-rounding" name="rounding"><option value="integer"{% if f.rounding != 'half' and f.rounding != 'decimal' %} selected{% endif %}>A ml enteros</option><option value="half"{% if f.rounding == 'half' %} selected{% endif %}>A medio ml</option><option value="decimal"{% if f.rounding == 'decimal' %} selected{% endif %}>A un decimal</option></select></div>
+{% endmacro %}
+
 {% block title %}{{ 'Editar insumo' if mode == 'edit' else 'Nuevo insumo' }}{% endblock %}
 
 {% block content %}
@@ -22,7 +40,7 @@
       {% if mode == 'edit' %}
       Ajusta la categoría, la unidad o el stock mínimo de <strong>{{ supply.name }}</strong>.
       {% else %}
-      Define el insumo y su unidad base. Después podrás configurar una sola ficha de dosis desde la sección Dosis.
+      Define el insumo y, si es medicina en ml o L, configura aquí su fórmula de dosis.
       {% endif %}
     </p>
   </div>
@@ -79,12 +97,13 @@
         {% if errors.get('min_stock') %}<p class="field-error">{{ errors.get('min_stock') }}</p>{% endif %}
         <p class="field-help">El panel avisará cuando el stock baje de este valor.</p>
       </div>
-      {% if mode == 'edit' and supply.product_id %}
-      <div class="field"><span class="field-label">Ficha de dosis</span><p class="field-help">Este insumo ya tiene una ficha configurada. <a href="{{ url_for('products') }}#insumo-{{ supply.id }}">Editar dosis</a>.</p></div>
-      {% elif mode == 'edit' %}
-      <div class="field"><span class="field-label">Ficha de dosis</span><p class="field-help">Aún no tiene ficha. Puedes agregarla en <a href="{{ url_for('products') }}#nueva-ficha">Dosis</a>.</p></div>
-      {% endif %}
     </div>
+
+    <section class="supply-dose-fields" data-supply-dose-fields{% if form.category != 'Medicina' or form.unit not in ('ml', 'L') %} hidden{% endif %}>
+      <h2>Fórmula de dosis</h2>
+      <p class="field-help">La sugerencia aparecerá al vacunar o registrar un saneamiento. Puedes cambiarla también desde Dosis.</p>
+      {{ formula_fields(form, errors, 'insumo-dose') }}
+    </section>
 
     {% if mode == 'new' %}
     <div class="supply-opening">

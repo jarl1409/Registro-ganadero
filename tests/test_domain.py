@@ -36,7 +36,7 @@ from domain import (
     validate_animal_form,
     validate_manual_movement_form,
     validate_presentation_form,
-    validate_product_form,
+    validate_formula_fields,
     validate_supply_form,
     validate_vaccination_form,
     validate_weight_form,
@@ -379,28 +379,22 @@ def test_product_names_resolve_without_aliases_and_free_text_is_preserved():
     assert resolve_product_name("Vacunación", products) == "Vacunación"
 
 
-def test_validate_product_form_covers_formula_types_without_aliases():
-    data, errors = validate_product_form(
+def test_validate_formula_fields_covers_formula_types():
+    data, errors = validate_formula_fields(
         {
-            "name": "  Delcinfox ",
             "formula_type": "linear",
             "dose_ml": "1",
             "per_kg": "40",
             "options": "",
             "rounding": "integer",
-            "is_active": "1",
         }
     )
     assert errors == {}
-    assert data["name"] == "Delcinfox"
-    assert "aliases" not in data
     assert data["dose_ml"] == 1.0
     assert data["per_kg"] == 40.0
-    assert data["is_active"] is True
 
-    data, errors = validate_product_form(
+    data, errors = validate_formula_fields(
         {
-            "name": "Oxitetraciclina",
             "formula_type": "options",
             "dose_ml": "",
             "per_kg": "",
@@ -410,28 +404,18 @@ def test_validate_product_form_covers_formula_types_without_aliases():
     )
     assert errors == {}
     assert data["options"] == "15, 20"
-    assert data["is_active"] is False
 
-    _, errors = validate_product_form(
+    _, errors = validate_formula_fields(
         {
-            "name": "",
             "formula_type": "linear",
             "dose_ml": "0",
             "per_kg": "abc",
         }
     )
-    assert "name" in errors
     assert "dose_ml" in errors
     assert "per_kg" in errors
 
-    _, errors = validate_product_form(
-        {"name": "Vacunación", "formula_type": "none"}
-    )
-    assert "reservado" in errors["name"]
-
-    _, errors = validate_product_form(
-        {"name": "Producto X", "formula_type": "options", "options": "15, abc"}
-    )
+    _, errors = validate_formula_fields({"formula_type": "options", "options": "15, abc"})
     assert "options" in errors
 
 
@@ -565,7 +549,6 @@ def test_supply_form_validators():
             "category": "Alimento",
             "unit": "kg",
             "min_stock": "12,5",
-            "product_id": "",
             "notes": "Para el lote Norte",
             "initial_quantity": "100",
             "initial_unit_cost": "1.500",
@@ -580,7 +563,32 @@ def test_supply_form_validators():
     assert data["initial_quantity"] == 100.0
     assert data["initial_unit_cost"] == 1500.0
     assert data["initial_date"] == "2026-02-01"
-    assert data["product_id"] is None
+    assert data["formula_type"] == "none"
+    assert data["options"] == ""
+
+    data, errors = validate_supply_form({
+        "name": "Delcinfox", "category": "Medicina", "unit": "ml",
+        "formula_type": "linear", "dose_ml": "1", "per_kg": "40",
+        "rounding": "half",
+    })
+    assert errors == {}
+    assert data["formula_type"] == "linear"
+    assert data["dose_ml"] == 1.0 and data["per_kg"] == 40.0
+    assert data["rounding"] == "half"
+
+    _, errors = validate_supply_form({
+        "name": "Delcinfox", "category": "Medicina", "unit": "ml",
+        "formula_type": "linear",
+    })
+    assert "dose_ml" in errors and "per_kg" in errors
+
+    data, errors = validate_supply_form({
+        "name": "Harina", "category": "Alimento", "unit": "kg",
+        "formula_type": "linear", "dose_ml": "1", "per_kg": "40",
+    })
+    assert errors == {}
+    assert data["formula_type"] == "none"
+    assert data["dose_ml"] is None
 
     _, errors = validate_supply_form(
         {
