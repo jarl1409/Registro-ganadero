@@ -1333,8 +1333,8 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 15px 20px;
+  gap: 16px;
+  padding: 18px 24px;
   border-bottom: 1px solid var(--line);
   background: linear-gradient(180deg, #fbfdfd 0%, #f7fbfc 100%);
 }
@@ -1342,7 +1342,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .filter-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: 6px;
 }
 
 .filter-tab {
@@ -1385,7 +1385,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
   flex: 1 1 280px;
   min-width: 0;
   max-width: 440px;
@@ -4311,6 +4311,12 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   margin-bottom: 18px;
 }
 
+.unlinked-card,
+.recent-purchases,
+.low-stock-card {
+  padding: 22px;
+}
+
 .unlinked-list,
 .purchase-list,
 .presentation-list,
@@ -4325,9 +4331,9 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
-  padding: 11px 0;
+  padding: 14px 0;
   border-top: 1px solid var(--line-soft);
 }
 
@@ -4351,15 +4357,15 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .insumos-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
-  padding: 18px;
+  gap: 18px;
+  padding: 22px;
 }
 
 .supply-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: 16px;
+  padding: 20px;
   border: 1px solid var(--line-soft);
   border-radius: 14px;
   background: var(--surface-2);
@@ -4394,7 +4400,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .supply-card__stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
+  gap: 14px 18px;
   margin: 0;
 }
 
@@ -4419,7 +4425,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .supply-card__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 7px 14px;
   margin: 0;
   font-size: 0.78rem;
   color: var(--muted);
@@ -4428,7 +4434,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .supply-card__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   margin-top: auto;
 }
 
@@ -4444,9 +4450,9 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
-  padding: 11px 0;
+  padding: 15px 0;
   color: var(--ink);
   text-decoration: none;
 }
@@ -4470,6 +4476,15 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .supply-detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.supply-detail-grid > .card {
+  padding: 24px;
+}
+
+.supply-detail-grid > .card > form {
+  display: grid;
   gap: 16px;
 }
 
@@ -4484,9 +4499,9 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .period-filter {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: 14px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
 }
 
 .period-filter .field {
@@ -4526,6 +4541,18 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   font-variant-numeric: tabular-nums;
 }
 
+.purchase-detail-lines {
+  padding: 24px;
+}
+
+.purchase-detail-lines .card-head {
+  margin-bottom: 20px;
+}
+
+.purchase-detail-photo {
+  padding: 24px;
+}
+
 .table tfoot th,
 .table tfoot td {
   border-top: 1px solid var(--line);
@@ -4556,12 +4583,24 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 }
 
 .form-section-title {
-  margin: 14px 0 0;
+  margin: 24px 0 0;
   font-size: 1.05rem;
+  line-height: 1.25;
+}
+
+.purchase-form > .form-grid {
+  gap: 16px 20px;
+  margin-top: 16px;
+}
+
+.purchase-lines {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
 }
 
 .purchase-form > .field {
-  margin-top: 14px;
+  margin-top: 18px;
 }
 
 .purchase-form [hidden] {
@@ -4569,8 +4608,8 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 }
 
 .purchase-line {
-  padding: 14px;
-  margin-bottom: 12px;
+  padding: 20px;
+  margin-bottom: 0;
   border: 1px solid var(--line-soft);
   border-radius: 14px;
   background: var(--surface-2);
@@ -4579,7 +4618,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 .purchase-line__grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 10px 12px;
+  gap: 16px 18px;
   align-items: start;
 }
 
@@ -4589,23 +4628,23 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 }
 
 .purchase-line__supply {
-  grid-column: span 4;
+  grid-column: span 6;
 }
 
 .purchase-line__presentation {
-  grid-column: span 3;
+  grid-column: span 6;
 }
 
 .purchase-line__new {
-  grid-column: span 3;
+  grid-column: span 4;
 }
 
 .purchase-line__qty {
-  grid-column: span 2;
+  grid-column: span 3;
 }
 
 .purchase-line__cost {
-  grid-column: span 3;
+  grid-column: span 5;
 }
 
 .purchase-line__subtotal {
@@ -4614,7 +4653,8 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-  padding-top: 4px;
+  margin-top: 2px;
+  padding-top: 12px;
   border-top: 1px dashed var(--line-soft);
 }
 
@@ -4637,7 +4677,7 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin: 4px 0 18px;
+  margin: 8px 0 24px;
 }
 
 .purchase-lines__sum {
@@ -4666,9 +4706,9 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 14px;
   flex-wrap: wrap;
-  padding: 10px 0;
+  padding: 14px 0;
   color: var(--ink);
   text-decoration: none;
 }
@@ -4690,10 +4730,30 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 
   .purchase-line__supply,
   .purchase-line__presentation,
-  .purchase-line__new,
-  .purchase-line__qty,
+  .purchase-line__new {
+    grid-column: span 6;
+  }
+
+  .purchase-line__qty {
+    grid-column: span 4;
+  }
+
   .purchase-line__cost {
+    grid-column: span 8;
+  }
+
+  .purchase-line__subtotal {
     grid-column: 1 / -1;
+  }
+
+  .purchase-detail-lines,
+  .purchase-detail-photo,
+  .supply-detail-grid > .card {
+    padding: 20px;
+  }
+
+  .supply-detail-grid > .card > form {
+    gap: 14px;
   }
 
   .purchase-line__subtotal {
@@ -4702,9 +4762,51 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 }
 
 @media (max-width: 560px) {
+  .unlinked-card,
+  .recent-purchases,
+  .low-stock-card {
+    padding: 18px;
+  }
+
   .insumos-grid {
     grid-template-columns: minmax(0, 1fr);
-    padding: 12px;
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .supply-card {
+    padding: 18px;
+  }
+
+  .supply-detail-grid > .card,
+  .purchase-detail-lines,
+  .purchase-detail-photo {
+    padding: 18px;
+  }
+
+  .purchase-line {
+    padding: 16px;
+  }
+
+  .purchase-line__supply,
+  .purchase-line__presentation,
+  .purchase-line__new,
+  .purchase-line__qty,
+  .purchase-line__cost {
+    grid-column: 1 / -1;
+  }
+
+  .purchase-form > .form-grid {
+    gap: 15px;
+  }
+
+  .purchase-lines__footer {
+    align-items: stretch;
+  }
+
+  .purchase-lines__sum {
+    width: 100%;
+    text-align: right;
   }
 
   .supply-detail-head .page-head__actions,
