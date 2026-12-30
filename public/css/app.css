@@ -4654,6 +4654,104 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   font-variant-numeric: tabular-nums;
 }
 
+.purchase-record-list {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 22px;
+  list-style: none;
+}
+
+.purchase-record-card {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--line-soft);
+  border-left: 4px solid var(--aqua);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.purchase-record-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+
+.purchase-record-card__identity {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.purchase-record-card__identity time {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.purchase-record-card__identity h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.purchase-record-card__total {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  text-align: right;
+}
+
+.purchase-record-card__total span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.purchase-record-card__total strong {
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.purchase-record-card__meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.purchase-record-card__meta dt {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.purchase-record-card__meta dd {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.purchase-record-card__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .supply-detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4905,6 +5003,10 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .purchase-record-card__meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .purchase-line__supply,
   .purchase-line__presentation,
   .purchase-line__new {
@@ -4949,6 +5051,34 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
     grid-template-columns: minmax(0, 1fr);
     padding: 16px;
     gap: 14px;
+  }
+
+  .purchase-record-list {
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .purchase-record-card {
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .purchase-record-card__top {
+    gap: 12px;
+  }
+
+  .purchase-record-card__total {
+    text-align: left;
+  }
+
+  .purchase-record-card__meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .purchase-record-card__actions,
+  .purchase-record-card__actions .btn {
+    width: 100%;
   }
 
   .supply-card {

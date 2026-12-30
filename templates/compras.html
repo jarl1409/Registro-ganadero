@@ -21,38 +21,43 @@
   </div>
 </section>
 
-<div class="card card--flush list-card">
+<div class="card card--flush purchase-list-panel">
   {% if purchases %}
-  <div class="table-wrap">
-    <table class="table records-table responsive-table">
-      <thead>
-        <tr>
-          <th scope="col">Fecha</th>
-          <th scope="col">Proveedor</th>
-          <th scope="col">Factura</th>
-          <th scope="col">Líneas</th>
-          <th scope="col">Total</th>
-          <th scope="col">Foto</th>
-          <th scope="col"><span class="sr-only">Acciones</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for p in purchases %}
-        <tr>
-          <td data-label="Fecha"><a href="{{ url_for('purchase_detail', purchase_id=p.id) }}">{{ p.date|fecha }}</a></td>
-          <td data-label="Proveedor">{{ p.supplier or '—' }}</td>
-          <td data-label="Factura">{{ p.invoice_number or '—' }}</td>
-          <td data-label="Líneas">{{ p.item_count }}</td>
-          <td data-label="Total">{{ p.total|num(2) }}</td>
-          <td data-label="Foto">{% if p.photo_url %}<span class="chip chip--later">Con foto</span>{% else %}—{% endif %}</td>
-          <td class="table-actions" data-label="Acciones">
-            <a class="btn btn--small btn--soft table-actions__btn" href="{{ url_for('purchase_detail', purchase_id=p.id) }}">Ver compra {{ icon('arrow-right', 15) }}</a>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <ul class="purchase-record-list" aria-label="Compras registradas">
+    {% for p in purchases %}
+    <li>
+      <article class="purchase-record-card">
+        <div class="purchase-record-card__top">
+          <div class="purchase-record-card__identity">
+            <time datetime="{{ p.date }}">{{ p.date|fecha }}</time>
+            <h2>{{ p.supplier or 'Compra sin proveedor' }}</h2>
+          </div>
+          <p class="purchase-record-card__total">
+            <span>Total de la factura</span>
+            <strong>{{ p.total|num(2) }}</strong>
+          </p>
+        </div>
+        <dl class="purchase-record-card__meta">
+          <div>
+            <dt>Número de factura</dt>
+            <dd>{{ p.invoice_number or 'Sin número' }}</dd>
+          </div>
+          <div>
+            <dt>Insumos</dt>
+            <dd>{{ p.item_count }} línea{{ 's' if p.item_count != 1 }}</dd>
+          </div>
+          <div>
+            <dt>Soporte</dt>
+            <dd>{% if p.photo_url %}<span class="chip chip--later">Foto adjunta</span>{% else %}Sin foto{% endif %}</dd>
+          </div>
+        </dl>
+        <div class="purchase-record-card__actions">
+          <a class="btn btn--small btn--soft" href="{{ url_for('purchase_detail', purchase_id=p.id) }}">Ver detalle {{ icon('arrow-right', 15) }}</a>
+        </div>
+      </article>
+    </li>
+    {% endfor %}
+  </ul>
   {% else %}
   <div class="empty empty--compact">
     <h3>Aún no hay compras registradas</h3>
