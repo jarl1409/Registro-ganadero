@@ -4349,9 +4349,92 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 }
 
 .presentation-form {
-  margin-top: 14px;
-  padding-top: 14px;
+  display: grid;
+  gap: 16px;
+  margin-top: 22px;
+  padding-top: 22px;
   border-top: 1px solid var(--line-soft);
+}
+
+.presentation-form .form-grid {
+  gap: 16px 20px;
+}
+
+.presentation-form .form-actions {
+  margin-top: 0;
+}
+
+.presentation-empty {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.presentation-list__item {
+  min-height: 72px;
+}
+
+.presentation-list__info {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.presentation-list__info strong {
+  overflow-wrap: anywhere;
+}
+
+.presentation-list__factor {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.presentation-list__item form {
+  flex: 0 0 auto;
+}
+
+.supply-history-card,
+.supply-presentations-card {
+  padding: 24px;
+  margin-bottom: 20px;
+}
+
+.supply-history-card .card-head,
+.supply-presentations-card .card-head {
+  margin-bottom: 20px;
+}
+
+.supply-history-card .table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.supply-movements-table {
+  min-width: 880px;
+}
+
+.supply-movements-table td[data-label="Fecha"],
+.supply-movements-table td[data-label="Cantidad"],
+.supply-movements-table td[data-label="Costo unitario"],
+.supply-movements-table td[data-label="Valor"] {
+  white-space: nowrap;
+}
+
+.supply-movements-table td[data-label="Detalle"] {
+  min-width: 220px;
+  max-width: 380px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.supply-movements-table__empty-actions {
+  width: 1%;
 }
 
 .insumos-grid {
@@ -4779,9 +4862,20 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
   }
 
   .supply-detail-grid > .card,
+  .supply-history-card,
+  .supply-presentations-card,
   .purchase-detail-lines,
   .purchase-detail-photo {
     padding: 18px;
+  }
+
+  .presentation-list__item {
+    align-items: stretch;
+  }
+
+  .presentation-list__item form,
+  .presentation-list__item .btn {
+    width: 100%;
   }
 
   .purchase-line {
@@ -4893,6 +4987,10 @@ h1, h2, h3, h4, p, dl, dd, ol, ul, fieldset, legend {
 
   .responsive-table .table-actions__btn {
     justify-self: end;
+  }
+
+  .supply-movements-table__empty-actions {
+    display: none;
   }
 
   .purchase-lines-total {

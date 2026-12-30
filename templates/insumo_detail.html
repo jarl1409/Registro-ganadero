@@ -160,7 +160,7 @@
   </section>
 </div>
 
-<section class="card" aria-labelledby="titulo-movimientos" id="movimientos">
+<section class="card supply-history-card" aria-labelledby="titulo-movimientos" id="movimientos">
   <div class="card-head">
     <div>
       <p class="eyebrow">Historial</p>
@@ -231,6 +231,8 @@
               <button class="icon-btn icon-btn--labeled" type="submit" aria-label="Eliminar movimiento">{{ icon('trash', 16) }}<span class="icon-btn__label">Eliminar</span></button>
             </form>
           </td>
+          {% else %}
+          <td class="supply-movements-table__empty-actions" aria-hidden="true"></td>
           {% endif %}
         </tr>
         {% endfor %}
@@ -245,7 +247,7 @@
   {% endif %}
 </section>
 
-<section class="card" aria-labelledby="titulo-presentaciones" id="presentaciones">
+<section class="card supply-presentations-card" aria-labelledby="titulo-presentaciones" id="presentaciones">
   <div class="card-head">
     <div>
       <p class="eyebrow">Compras</p>
@@ -256,14 +258,19 @@
   {% if presentations %}
   <ul class="presentation-list">
     {% for p in presentations %}
-    <li>
-      <span><strong>{{ p.name }}</strong> <small class="muted">= {{ p.factor|num(2) }} {{ supply.unit }}</small></span>
+    <li class="presentation-list__item">
+      <div class="presentation-list__info">
+        <strong>{{ p.name }}</strong>
+        <span class="presentation-list__factor">{{ p.factor|num(2) }} {{ supply.unit }} por presentación</span>
+      </div>
       <form method="post" action="{{ url_for('insumo_presentation_delete', presentation_id=p.id) }}" data-confirm="¿Eliminar la presentación {{ p.name }}? Las compras antiguas conservarán su registro.">
-        <button class="icon-btn" type="submit" aria-label="Eliminar presentación {{ p.name }}">{{ icon('trash', 16) }}</button>
+        <button class="btn btn--danger-ghost btn--small" type="submit">{{ icon('trash', 15) }} Eliminar</button>
       </form>
     </li>
     {% endfor %}
   </ul>
+  {% else %}
+  <p class="presentation-empty">Aún no hay presentaciones. Agrega el tamaño de cada frasco, bolsa o paquete para seleccionarlo al registrar una compra.</p>
   {% endif %}
   <form class="presentation-form" method="post" action="{{ url_for('insumo_presentation_create', supply_id=supply.id) }}">
     {% if presentation_errors %}
