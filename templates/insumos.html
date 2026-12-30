@@ -25,26 +25,6 @@
 </div>
 {% endif %}
 
-{% if unlinked_products %}
-<section class="card unlinked-card" aria-labelledby="titulo-productos-sin-insumo">
-  <div class="card-head">
-    <div>
-      <p class="eyebrow">Catálogo de productos</p>
-      <h2 id="titulo-productos-sin-insumo">Productos sin insumo vinculado</h2>
-      <p class="card-sub">Crea el insumo para controlar su stock y descontar automáticamente las dosis de las vacunaciones.</p>
-    </div>
-  </div>
-  <ul class="unlinked-list">
-    {% for product in unlinked_products %}
-    <li>
-      <span><strong>{{ product.name }}</strong> <small class="muted">{{ product.description }}</small></span>
-      <a class="btn btn--small btn--soft" href="{{ url_for('insumo_new', producto=product.id) }}">{{ icon('plus', 15) }} Crear insumo</a>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-
 <div class="card card--flush list-card">
   <div class="list-toolbar">
     <div class="filter-tabs" role="navigation" aria-label="Filtrar por categoría">
@@ -117,7 +97,7 @@
   {% else %}
   <div class="empty empty--compact">
     <h3>{% if q or categoria %}No hay insumos con ese filtro{% else %}Aún no hay insumos{% endif %}</h3>
-    <p>{% if q or categoria %}Prueba con otra búsqueda o categoría.{% else %}Crea un insumo o vincula un producto del catálogo para empezar a controlar stock y consumo.{% endif %}</p>
+    <p>{% if q or categoria %}Prueba con otra búsqueda o categoría.{% else %}Crea un insumo para empezar a controlar su stock y consumo.{% endif %}</p>
   </div>
   {% endif %}
 </div>

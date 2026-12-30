@@ -35,9 +35,9 @@ NOTICES_OK = {
     "vacunacion_creada": "Vacunación registrada.",
     "vacunacion_actualizada": "Vacunación actualizada.",
     "vacunacion_eliminada": "Vacunación eliminada.",
-    "producto_creado": "Producto agregado al catálogo.",
-    "producto_actualizado": "Producto y fórmula actualizados.",
-    "producto_estado": "Estado del producto actualizado.",
+    "producto_creado": "Ficha de dosis creada para el insumo.",
+    "producto_actualizado": "Ficha de dosis actualizada.",
+    "producto_estado": "Estado de las sugerencias de dosis actualizado.",
     "insumo_creado": "Insumo creado con su stock inicial.",
     "insumo_actualizado": "Insumo actualizado.",
     "insumo_eliminado": "Insumo eliminado.",
@@ -2580,10 +2580,26 @@ def create_app(test_config: dict | None = None) -> Flask:
     # ------------------------------------------------------------------
 
     def _products_page(conn, **overrides):
-        products = _products_with_description(conn)
+        products = db.fetch_all(
+            conn,
+            """
+            SELECT p.*, s.id AS supply_id, s.name AS supply_name,
+                   s.category, s.unit
+            FROM products p
+            JOIN supplies s ON s.product_id = p.id
+            ORDER BY s.name COLLATE NOCASE ASC
+            """,
+        )
+        for product in products:
+            product["description"] = domain.describe_product_formula(product)
+        supplies_without_dose = db.fetch_all(
+            conn,
+            "SELECT s.* FROM supplies s WHERE s.product_id IS NULL ORDER BY s.name COLLATE NOCASE ASC",
+        )
         context = {
             "active": "productos",
             "products": products,
+            "supplies_without_dose": supplies_without_dose,
             "edit_forms": {
                 product["id"]: _product_form_from_row(product)
                 for product in products
@@ -2605,33 +2621,51 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.route("/productos/nuevo", methods=["GET", "POST"])
     def product_new():
         if request.method == "GET":
-            return redirect(url_for("products") + "#nuevo-producto")
+            return redirect(url_for("products") + "#nueva-ficha")
         conn = _request_db()
-        data, errors = domain.validate_product_form(request.form)
-        errors.update(_product_form_conflicts(data, _catalog_products(conn)))
+        supply_id = request.form.get("supply_id", type=int)
+        supply = db.fetch_one(conn, "SELECT * FROM supplies WHERE id = ?", (supply_id,)) if supply_id else None
+        data, errors = domain.validate_product_form({**request.form, "name": supply["name"] if supply else ""})
+        if supply is None:
+            errors["supply_id"] = "Selecciona un insumo existente."
+        elif supply.get("product_id"):
+            errors["supply_id"] = "Este insumo ya tiene una ficha de dosis."
         if errors:
-            return _products_page(conn, new_form=data, new_errors=errors), 422
+            return _products_page(conn, new_form={**data, "supply_id": str(supply_id or "")}, new_errors=errors), 422
         timestamp = domain.now_iso()
-        db.execute_write(
+        product = db.fetch_one(conn, "SELECT * FROM products WHERE name = ? COLLATE NOCASE", (supply["name"],))
+        if product and db.fetch_one(conn, "SELECT id FROM supplies WHERE product_id = ?", (product["id"],)):
+            return _products_page(conn, new_form={**data, "supply_id": str(supply_id)}, new_errors={"supply_id": "La ficha encontrada ya está vinculada a otro insumo."}), 422
+        prior_vaccinations = db.fetch_all(
             conn,
-            """
-            INSERT INTO products
-                (name, aliases, formula_type, dose_ml, per_kg, options, rounding,
-                 is_active, created_at, updated_at)
-            VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                data["name"],
-                data["formula_type"],
-                data["dose_ml"],
-                data["per_kg"],
-                data["options"],
-                data["rounding"],
-                int(data["is_active"]),
-                timestamp,
-                timestamp,
-            ),
+            "SELECT product, dose FROM vaccinations WHERE TRIM(product) <> ''",
         )
+        historical_use = sum(
+            domain.dose_in_supply_unit(row.get("dose"), supply["unit"])
+            for row in prior_vaccinations
+            if domain.normalize_product_key(row.get("product"))
+            == domain.normalize_product_key(supply["name"])
+        )
+        current_stock = _supply_stock_now(conn, supply["id"])
+        if historical_use and current_stock - historical_use < -1e-6:
+            return _products_page(
+                conn,
+                new_form={**data, "supply_id": str(supply_id)},
+                new_errors={"supply_id": f"Las vacunaciones registradas requieren {domain.format_quantity(historical_use)} {supply['unit']}; primero ajusta el stock del insumo."},
+            ), 422
+        if product:
+            product_id = product["id"]
+            db.execute_write(conn, "UPDATE products SET formula_type = ?, dose_ml = ?, per_kg = ?, options = ?, rounding = ?, is_active = ?, updated_at = ? WHERE id = ?", (data["formula_type"], data["dose_ml"], data["per_kg"], data["options"], data["rounding"], int(data["is_active"]), timestamp, product_id))
+        else:
+            product_id = db.execute_write(
+                conn,
+                """INSERT INTO products (name, aliases, formula_type, dose_ml, per_kg, options, rounding, is_active, created_at, updated_at)
+                   VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (supply["name"], data["formula_type"], data["dose_ml"], data["per_kg"], data["options"], data["rounding"], int(data["is_active"]), timestamp, timestamp),
+            )
+        db.execute_write(conn, "UPDATE supplies SET product_id = ?, updated_at = ? WHERE id = ?", (product_id, timestamp, supply["id"]))
+        _canonicalize_stored_products(conn, timestamp)
+        _sync_vaccination_movements(conn)
         return redirect(url_for("products", ok="producto_creado"))
 
     @app.post("/productos/<int:product_id>/editar")
@@ -2640,10 +2674,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         product = db.fetch_one(conn, "SELECT * FROM products WHERE id = ?", (product_id,))
         if product is None:
             abort(404)
-        data, errors = domain.validate_product_form(request.form)
-        errors.update(
-            _product_form_conflicts(data, _catalog_products(conn), product_id)
-        )
+        linked_supply = db.fetch_one(conn, "SELECT * FROM supplies WHERE product_id = ?", (product_id,))
+        if linked_supply is None:
+            abort(404)
+        data, errors = domain.validate_product_form({**request.form, "name": linked_supply["name"]})
         if errors:
             return (
                 _products_page(
@@ -2656,12 +2690,11 @@ def create_app(test_config: dict | None = None) -> Flask:
             conn,
             """
             UPDATE products
-            SET name = ?, aliases = '', formula_type = ?, dose_ml = ?, per_kg = ?,
+            SET formula_type = ?, dose_ml = ?, per_kg = ?,
                 options = ?, rounding = ?, is_active = ?, updated_at = ?
             WHERE id = ?
             """,
             (
-                data["name"],
                 data["formula_type"],
                 data["dose_ml"],
                 data["per_kg"],
@@ -2672,24 +2705,6 @@ def create_app(test_config: dict | None = None) -> Flask:
                 product_id,
             ),
         )
-        if product.get("name") != data["name"]:
-            old_key = domain.normalize_product_key(product.get("name"))
-            for table, column in (
-                ("vaccinations", "product"),
-                ("weight_sanitation", "vaccine_product"),
-            ):
-                for row in db.fetch_all(
-                    conn,
-                    f"SELECT DISTINCT {column} AS value FROM {table} WHERE TRIM({column}) <> ''",
-                ):
-                    raw = row.get("value")
-                    if domain.normalize_product_key(raw) != old_key:
-                        continue
-                    db.execute_write(
-                        conn,
-                        f"UPDATE {table} SET {column} = ?, updated_at = ? WHERE {column} = ?",
-                        (data["name"], timestamp, raw),
-                    )
         _canonicalize_stored_products(conn, timestamp)
         _sync_vaccination_movements(conn)
         return redirect(url_for("products", ok="producto_actualizado"))
@@ -2698,7 +2713,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     def product_toggle(product_id: int):
         conn = _request_db()
         product = db.fetch_one(conn, "SELECT * FROM products WHERE id = ?", (product_id,))
-        if product is None:
+        if product is None or db.fetch_one(
+            conn, "SELECT id FROM supplies WHERE product_id = ?", (product_id,)
+        ) is None:
             abort(404)
         db.execute_write(
             conn,
@@ -2972,46 +2989,27 @@ def create_app(test_config: dict | None = None) -> Flask:
             )
         data, errors = domain.validate_supply_form(request.form)
         errors.update(_supply_conflicts(conn, data["name"], current_id=supply_id))
-        if data["product_id"] is not None:
-            product = db.fetch_one(
-                conn, "SELECT * FROM products WHERE id = ?", (data["product_id"],)
+        # La relación con la ficha de dosis se administra desde /productos;
+        # editar el formulario del insumo nunca la cambia.
+        data["product_id"] = supply.get("product_id")
+        linked_product = (
+            db.fetch_one(conn, "SELECT * FROM products WHERE id = ?", (supply["product_id"],))
+            if supply.get("product_id")
+            else None
+        )
+        if linked_product and domain.normalize_product_key(data["name"]) != domain.normalize_product_key(linked_product["name"]):
+            name_conflict = db.fetch_one(
+                conn,
+                "SELECT id FROM products WHERE name = ? COLLATE NOCASE AND id <> ?",
+                (data["name"], linked_product["id"]),
             )
-            if product is None:
-                errors["product_id"] = "Elige un producto válido del catálogo."
-            else:
-                linked = db.fetch_one(
-                    conn,
-                    "SELECT id FROM supplies WHERE product_id = ? AND id <> ?",
-                    (data["product_id"], supply_id),
-                )
-                if linked:
-                    errors["product_id"] = "Ese producto ya está vinculado a otro insumo."
+            if name_conflict:
+                errors["name"] = "Ya existe una ficha de dosis con ese nombre."
         movements_count = snapshot["movements_count"]
         if data["unit"] != supply["unit"] and movements_count:
             errors["unit"] = (
                 "No puedes cambiar la unidad base de un insumo con movimientos registrados."
             )
-        if data["product_id"] != supply.get("product_id") and "product_id" not in errors:
-            new_history = _product_history_consumption(
-                conn, data["product_id"], data["unit"]
-            )
-            old_history = _product_history_consumption(
-                conn, supply.get("product_id"), supply["unit"]
-            )
-            projected = round(
-                _supply_stock_now(conn, supply_id)
-                + old_history["total"]
-                - new_history["total"],
-                4,
-            )
-            if new_history["total"] > 0 and projected < -1e-6:
-                errors["product_id"] = (
-                    "Las vacunaciones históricas de ese producto consumen "
-                    f"{domain.format_quantity(new_history['total'])} {data['unit']} "
-                    "y dejarían el stock negativo. Registra primero una compra o "
-                    "ajusta el stock, o vincula el producto al crear un insumo nuevo "
-                    "con stock inicial."
-                )
         if errors:
             return (
                 _supply_form_page(
@@ -3045,7 +3043,19 @@ def create_app(test_config: dict | None = None) -> Flask:
                 supply_id,
             ),
         )
-        if data["product_id"] != supply.get("product_id"):
+        if linked_product and linked_product["name"] != data["name"]:
+            old_product_key = domain.normalize_product_key(linked_product["name"])
+            db.execute_write(
+                conn,
+                "UPDATE products SET name = ?, updated_at = ? WHERE id = ?",
+                (data["name"], timestamp, linked_product["id"]),
+            )
+            for table, column in (("vaccinations", "product"), ("weight_sanitation", "vaccine_product")):
+                for row in db.fetch_all(conn, f"SELECT DISTINCT {column} AS value FROM {table} WHERE TRIM({column}) <> ''"):
+                    raw = row.get("value")
+                    if domain.normalize_product_key(raw) == old_product_key:
+                        db.execute_write(conn, f"UPDATE {table} SET {column} = ?, updated_at = ? WHERE {column} = ?", (data["name"], timestamp, raw))
+            _canonicalize_stored_products(conn, timestamp)
             _sync_vaccination_movements(conn)
         return redirect(url_for("insumo_detail", supply_id=supply_id, ok="insumo_actualizado"))
 

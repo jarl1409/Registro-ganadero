@@ -20,9 +20,9 @@
     <h1>{{ 'Editar insumo' if mode == 'edit' else 'Nuevo insumo' }}</h1>
     <p class="lede">
       {% if mode == 'edit' %}
-      Ajusta la categoría, el stock mínimo o el producto vinculado de <strong>{{ supply.name }}</strong>.
+      Ajusta la categoría, la unidad o el stock mínimo de <strong>{{ supply.name }}</strong>.
       {% else %}
-      Define la unidad base y el stock inicial. Las vacunaciones ya registradas descontarán su dosis automáticamente si vinculas un producto.
+      Define el insumo y su unidad base. Después podrás configurar una sola ficha de dosis desde la sección Dosis.
       {% endif %}
     </p>
   </div>
@@ -79,17 +79,11 @@
         {% if errors.get('min_stock') %}<p class="field-error">{{ errors.get('min_stock') }}</p>{% endif %}
         <p class="field-help">El panel avisará cuando el stock baje de este valor.</p>
       </div>
-      <div class="field">
-        <label for="insumo-product">Producto del catálogo <span class="field-optional">opcional</span></label>
-        <select id="insumo-product" name="product_id">
-          <option value="">Sin vínculo</option>
-          {% for product in products %}
-          <option value="{{ product.id }}"{% if form.product_id|string == product.id|string %} selected{% endif %}>{{ product.name }}</option>
-          {% endfor %}
-        </select>
-        {% if errors.get('product_id') %}<p class="field-error">{{ errors.get('product_id') }}</p>{% endif %}
-        <p class="field-help">Si lo vinculas, las vacunaciones con ese producto y dosis en ml descuentan stock automáticamente.</p>
-      </div>
+      {% if mode == 'edit' and supply.product_id %}
+      <div class="field"><span class="field-label">Ficha de dosis</span><p class="field-help">Este insumo ya tiene una ficha configurada. <a href="{{ url_for('products') }}#insumo-{{ supply.id }}">Editar dosis</a>.</p></div>
+      {% elif mode == 'edit' %}
+      <div class="field"><span class="field-label">Ficha de dosis</span><p class="field-help">Aún no tiene ficha. Puedes agregarla en <a href="{{ url_for('products') }}#nueva-ficha">Dosis</a>.</p></div>
+      {% endif %}
     </div>
 
     {% if mode == 'new' %}
