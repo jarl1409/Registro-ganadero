@@ -107,21 +107,6 @@
   {% block scripts %}{% endblock %}
   <script src="{{ static_asset('js/offline.js') }}" defer></script>
   <script src="{{ static_asset('js/app.js') }}" defer></script>
-  <dialog class="camera-dialog" id="camera-dialog" aria-labelledby="camera-dialog-title">
-    <div class="camera-dialog__top">
-      <h2 id="camera-dialog-title">Tomar foto</h2>
-      <button class="btn btn--small btn--ghost" type="button" data-camera-close>Cancelar</button>
-    </div>
-    <div class="camera-dialog__stage">
-      <video class="camera-dialog__video" data-camera-video autoplay playsinline muted></video>
-      <p class="camera-dialog__status" data-camera-status role="status" aria-live="polite"></p>
-    </div>
-    <div class="camera-dialog__actions">
-      <button class="btn btn--primary" type="button" data-camera-capture>Capturar foto</button>
-      <button class="btn btn--ghost" type="button" data-camera-native>Usar cámara del sistema</button>
-    </div>
-  </dialog>
-
   <dialog class="photo-dialog" id="photo-dialog" aria-labelledby="photo-dialog-caption">
     <div class="photo-dialog__top">
       <div class="photo-dialog__zoom" role="group" aria-label="Controles de zoom de la foto">

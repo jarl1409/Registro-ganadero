@@ -1,7 +1,7 @@
 /* El Manantial · caché de páginas y recursos para seguir trabajando sin señal. */
 "use strict";
 
-var CACHE_VERSION = "el-manantial-v6";
+var CACHE_VERSION = "el-manantial-v7";
 var STATIC_CACHE = CACHE_VERSION + "-static";
 var PAGE_CACHE = CACHE_VERSION + "-pages";
 var MAX_PAGE_ENTRIES = 1000;

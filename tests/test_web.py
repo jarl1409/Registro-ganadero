@@ -36,8 +36,8 @@ def test_empty_dashboard_health_assets_and_security_headers(client):
     assert response.headers["Content-Security-Policy"].startswith("default-src 'self'")
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Frame-Options"] == "SAMEORIGIN"
-    assert "camera=(self)" in response.headers["Permissions-Policy"]
-    assert "media-src 'self' blob:" in response.headers["Content-Security-Policy"]
+    assert "camera=()" in response.headers["Permissions-Policy"]
+    assert "media-src" not in response.headers["Content-Security-Policy"]
 
     health = client.get("/salud")
     assert health.status_code == 200
@@ -3123,12 +3123,12 @@ def test_offline_assets_prefetch_manifest_and_hooks(client, add_animal):
     assert 'data-offline-success' in weight_page
     app_js = body(client.get("/js/app.js"))
     assert "saveFormDraft" in app_js
-    assert "getUserMedia" in app_js
+    assert "getUserMedia" not in app_js
+    assert "camera-dialog" not in app_js
     assert "clearDraftPhoto" in app_js
     assert "draftPhotoDataUrl" in app_js
-    assert 'id="camera-dialog"' in weight_page
-    assert "data-camera-capture" in weight_page
-    assert "data-camera-native" in weight_page
+    assert 'id="camera-dialog"' not in weight_page
+    assert "data-photo-camera" in weight_page
 
     vaccination_page = body(client.get(f"/animales/{animal_id}/vacunar"))
     assert 'data-offline-form' in vaccination_page
