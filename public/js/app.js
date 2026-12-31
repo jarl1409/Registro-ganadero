@@ -896,7 +896,12 @@
       // Se envía por fetch para poder conservar la foto elegida si el servidor
       // responde con un error de validación (p. ej. pesaje duplicado).
       var offline = window.ManantialOffline || null;
-      var key = offline ? offline.newKey() : "";
+      var key = offline
+        ? form.dataset.idempotencyKey || offline.newKey()
+        : "";
+      if (key && offline) {
+        form.dataset.idempotencyKey = key;
+      }
       var formData = new window.FormData(form);
       if (key && !formData.get("idempotency_key")) {
         formData.append("idempotency_key", key);
@@ -951,10 +956,16 @@
               return null;
             }
             if (response.redirected && response.ok) {
+              if (offline && offline.clearDraft) {
+                offline.clearDraft(form);
+              }
               window.location.assign(response.url);
               return null;
             }
             if (response.ok) {
+              if (offline && offline.clearDraft) {
+                offline.clearDraft(form);
+              }
               window.location.assign(response.url || form.action);
               return null;
             }
@@ -1462,6 +1473,13 @@
     return input.closest("form") || document;
   }
 
+  function saveFormDraft(form) {
+    var offline = window.ManantialOffline;
+    if (form && offline && typeof offline.saveDraftNow === "function") {
+      offline.saveDraftNow(form);
+    }
+  }
+
   function photoStatus(input, text) {
     var status = photoScope(input).querySelector("[data-photo-status]");
     if (status) {
@@ -1533,10 +1551,12 @@
           if (remove) {
             remove.checked = false;
           }
+          var draftForm = input.closest("form");
           if (file.type && PHOTO_TYPES.indexOf(file.type) === -1) {
             input.value = "";
             showPhotoPreview(input, "");
             photoStatus(input, "Formato no admitido. Usa JPG, PNG o WebP.");
+            saveFormDraft(draftForm);
             return;
           }
 
@@ -1567,12 +1587,14 @@
                 input,
                 "Foto lista (" + Math.max(1, Math.round(output.size / 1024)) + " KB). Se guardará con el registro."
               );
+              saveFormDraft(draftForm);
             })
             .catch(function () {
               if (file.size > PHOTO_MAX_BYTES) {
                 input.value = "";
                 showPhotoPreview(input, "");
                 photoStatus(input, "No se pudo optimizar y supera 3 MB. Elige otra foto.");
+                saveFormDraft(draftForm);
                 return;
               }
               var fallbackUrl = window.URL.createObjectURL(file);
@@ -1582,6 +1604,7 @@
                 input,
                 "Se usará la foto original (" + Math.max(1, Math.round(file.size / 1024)) + " KB)."
               );
+              saveFormDraft(draftForm);
             });
         });
       })(inputs[i]);
@@ -2277,10 +2300,19 @@
     setupCharts();
   }
 
+  function boot() {
+    var offline = window.ManantialOffline;
+    var ready =
+      offline && offline.ready && typeof offline.ready.then === "function"
+        ? offline.ready
+        : Promise.resolve();
+    ready.then(init, init);
+  }
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
+    document.addEventListener("DOMContentLoaded", boot);
   } else {
-    init();
+    boot();
   }
 
   window.addEventListener("pageshow", function () {

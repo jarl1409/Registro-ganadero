@@ -3090,6 +3090,8 @@ def test_offline_assets_prefetch_manifest_and_hooks(client, add_animal):
     script_text = body(script)
     assert "ManantialOffline" in script_text
     assert "indexedDB" in script_text
+    assert "drafts" in script_text
+    assert "saveDraftNow" in script_text
 
     sw = client.get("/sw.js")
     assert sw.status_code == 200
@@ -3117,6 +3119,8 @@ def test_offline_assets_prefetch_manifest_and_hooks(client, add_animal):
     assert 'data-offline-form' in weight_page
     assert 'data-offline-kind="weight_new"' in weight_page
     assert 'data-offline-success' in weight_page
+    app_js = body(client.get("/js/app.js"))
+    assert "saveFormDraft" in app_js
 
     vaccination_page = body(client.get(f"/animales/{animal_id}/vacunar"))
     assert 'data-offline-form' in vaccination_page

@@ -3,8 +3,12 @@
   "use strict";
 
   var DB_NAME = "el-manantial-offline";
-  var DB_VERSION = 1;
+  var DB_VERSION = 2;
   var STORE = "operations";
+  var DRAFT_STORE = "drafts";
+  var DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  var DRAFT_LOCAL_PREFIX = "el-manantial.borrador.";
+  var DRAFT_DEBOUNCE_MS = 350;
   var SYNCED_TTL_MS = 15 * 60 * 1000;
   var RETRY_DELAYS = [3000, 10000, 30000, 90000, 300000];
   var PRIME_KEY = "el-manantial.sinConexion.primera";
@@ -22,6 +26,10 @@
   var lastSyncReview = 0;
   var primeInFlight = false;
   var initialized = false;
+  var readyResolve = null;
+  var readyPromise = new Promise(function (resolve) {
+    readyResolve = resolve;
+  });
 
   function api() {
     return window.ManantialOffline;
@@ -60,6 +68,7 @@
         reject(new Error("Este navegador no permite almacenamiento local persistente."));
         return;
       }
+      var settled = false;
       var request;
       try {
         request = window.indexedDB.open(DB_NAME, DB_VERSION);
@@ -73,12 +82,50 @@
           var store = db.createObjectStore(STORE, { keyPath: "id" });
           store.createIndex("status", "status", { unique: false });
         }
+        if (!db.objectStoreNames.contains(DRAFT_STORE)) {
+          db.createObjectStore(DRAFT_STORE, { keyPath: "key" });
+        }
       };
       request.onsuccess = function () {
-        resolve(request.result);
+        var db = request.result;
+        if (settled) {
+          try {
+            db.close();
+          } catch (error) {
+            /* Conexión tardía tras un bloqueo de otra pestaña. */
+          }
+          return;
+        }
+        settled = true;
+        db.onversionchange = function () {
+          try {
+            db.close();
+          } catch (error) {
+            /* La conexión ya estaba cerrada. */
+          }
+          dbPromise = null;
+        };
+        resolve(db);
       };
       request.onerror = function () {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        dbPromise = null;
         reject(request.error || new Error("No se pudo abrir la cola local."));
+      };
+      request.onblocked = function () {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        dbPromise = null;
+        reject(
+          new Error(
+            "El almacenamiento local está ocupado por otra pestaña de la app."
+          )
+        );
       };
     });
     return dbPromise;
@@ -129,6 +176,483 @@
           reject(transaction.error || new Error("No se pudo eliminar de la cola local."));
         };
       });
+    });
+  }
+
+  function getDraftRecord(key) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var transaction = db.transaction(DRAFT_STORE, "readonly");
+        var request = transaction.objectStore(DRAFT_STORE).get(key);
+        request.onsuccess = function () {
+          resolve(request.result || null);
+        };
+        request.onerror = function () {
+          reject(request.error || new Error("No se pudo leer el borrador local."));
+        };
+      });
+    });
+  }
+
+  function putDraftRecord(draft) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var transaction = db.transaction(DRAFT_STORE, "readwrite");
+        transaction.objectStore(DRAFT_STORE).put(draft);
+        transaction.oncomplete = function () {
+          resolve(draft);
+        };
+        transaction.onerror = function () {
+          reject(transaction.error || new Error("No se pudo guardar el borrador local."));
+        };
+        transaction.onabort = function () {
+          reject(transaction.error || new Error("No se pudo guardar el borrador local."));
+        };
+      });
+    });
+  }
+
+  function deleteDraftRecord(key) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var transaction = db.transaction(DRAFT_STORE, "readwrite");
+        transaction.objectStore(DRAFT_STORE).delete(key);
+        transaction.oncomplete = function () {
+          resolve();
+        };
+        transaction.onerror = function () {
+          reject(transaction.error || new Error("No se pudo eliminar el borrador local."));
+        };
+      });
+    });
+  }
+
+  function localDraftGet(key) {
+    try {
+      var raw = window.localStorage.getItem(DRAFT_LOCAL_PREFIX + key);
+      if (!raw) {
+        return null;
+      }
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function localDraftSet(key, value) {
+    try {
+      window.localStorage.setItem(DRAFT_LOCAL_PREFIX + key, JSON.stringify(value));
+    } catch (error) {
+      /* Si localStorage está lleno, IndexedDB sigue siendo la fuente principal. */
+    }
+  }
+
+  function draftKeyForForm() {
+    return window.location.pathname || "/";
+  }
+
+  function isDraftForm(form) {
+    if (!form || !form.getAttribute) {
+      return false;
+    }
+    return (
+      form.hasAttribute("data-quick-form") ||
+      form.getAttribute("data-offline-kind") === "vaccination_new"
+    );
+  }
+
+  function syncCloneControl(live, clone) {
+    var tag = (live.tagName || "").toLowerCase();
+    var type = (live.type || "").toLowerCase();
+    if (tag === "input") {
+      if (type === "file") {
+        clone.removeAttribute("value");
+        return;
+      }
+      if (type === "checkbox" || type === "radio") {
+        if (live.checked) {
+          clone.setAttribute("checked", "");
+        } else {
+          clone.removeAttribute("checked");
+        }
+        return;
+      }
+      clone.setAttribute("value", live.value == null ? "" : String(live.value));
+      return;
+    }
+    if (tag === "textarea") {
+      clone.textContent = live.value == null ? "" : String(live.value);
+      return;
+    }
+    if (tag === "select") {
+      var liveOptions = live.options || [];
+      var cloneOptions = clone.options || [];
+      for (var i = 0; i < cloneOptions.length; i += 1) {
+        var selected = !!(liveOptions[i] && liveOptions[i].selected);
+        if (selected) {
+          cloneOptions[i].setAttribute("selected", "");
+        } else {
+          cloneOptions[i].removeAttribute("selected");
+        }
+      }
+    }
+  }
+
+  function buildDraftHtml(form) {
+    var clone = form.cloneNode(true);
+    var liveControls = form.querySelectorAll("input, textarea, select");
+    var cloneControls = clone.querySelectorAll("input, textarea, select");
+    var count = Math.min(liveControls.length, cloneControls.length);
+    for (var i = 0; i < count; i += 1) {
+      syncCloneControl(liveControls[i], cloneControls[i]);
+    }
+    var transient = clone.querySelectorAll(
+      "[data-offline-form-alert], [data-offline-queued-note], [data-draft-notice]"
+    );
+    for (var t = 0; t < transient.length; t += 1) {
+      if (transient[t].parentNode) {
+        transient[t].parentNode.removeChild(transient[t]);
+      }
+    }
+    var errors = clone.querySelectorAll("[data-quick-error]");
+    for (var e = 0; e < errors.length; e += 1) {
+      errors[e].textContent = "";
+      errors[e].setAttribute("hidden", "");
+    }
+    var invalid = clone.querySelectorAll(".is-invalid");
+    for (var v = 0; v < invalid.length; v += 1) {
+      invalid[v].classList.remove("is-invalid");
+      invalid[v].removeAttribute("aria-invalid");
+      invalid[v].removeAttribute("aria-describedby");
+    }
+    var errorWraps = clone.querySelectorAll(".has-error");
+    for (var h = 0; h < errorWraps.length; h += 1) {
+      errorWraps[h].classList.remove("has-error");
+    }
+    var previewWrap = clone.querySelector("[data-photo-preview-wrap]");
+    if (previewWrap) {
+      previewWrap.setAttribute("hidden", "");
+    }
+    var preview = clone.querySelector("[data-photo-preview]");
+    if (preview) {
+      preview.removeAttribute("src");
+    }
+    var status = clone.querySelector("[data-photo-status]");
+    if (status) {
+      status.textContent = "";
+    }
+    var submits = clone.querySelectorAll('button[type="submit"]');
+    for (var s = 0; s < submits.length; s += 1) {
+      submits[s].removeAttribute("disabled");
+      submits[s].classList.remove("is-saving");
+    }
+    return clone.innerHTML;
+  }
+
+  function draftPhotoFromForm(form) {
+    var input = form.querySelector("input[data-photo-input]");
+    var file = input && input.files && input.files[0];
+    if (!file) {
+      return null;
+    }
+    return {
+      name: file.name || "foto.jpg",
+      type: file.type || "image/jpeg",
+      blob: file
+    };
+  }
+
+  function saveDraftNow(form) {
+    if (
+      !isDraftForm(form) ||
+      form.dataset.offlineQueued === "1" ||
+      form.dataset.draftSuppressed === "1"
+    ) {
+      return Promise.resolve(null);
+    }
+    var key = draftKeyForForm(form);
+    var updatedAt = Date.now();
+    var html;
+    try {
+      html = buildDraftHtml(form);
+    } catch (error) {
+      return Promise.resolve(null);
+    }
+    var photo = draftPhotoFromForm(form);
+    var submitKey = form.dataset.idempotencyKey || "";
+    localDraftSet(key, {
+      html: html,
+      updatedAt: updatedAt,
+      submitKey: submitKey
+    });
+    var draft = {
+      key: key,
+      path: key,
+      html: html,
+      photo: photo,
+      submitKey: submitKey,
+      updatedAt: updatedAt
+    };
+    return putDraftRecord(draft).catch(function () {
+      /* El respaldo en localStorage conserva al menos los campos de texto. */
+      return null;
+    });
+  }
+
+  function clearDraftForForm(form) {
+    if (form) {
+      form.dataset.draftSuppressed = "1";
+    }
+    var key = draftKeyForForm(form);
+    localDraftSet(key, { clearedAt: Date.now() });
+    return deleteDraftRecord(key).catch(function () {
+      return null;
+    });
+  }
+
+  function applyDraftPhoto(form, photo) {
+    if (!photo || !photo.blob) {
+      return;
+    }
+    var input = form.querySelector("input[data-photo-input]");
+    if (!input) {
+      return;
+    }
+    var blob = photo.blob;
+    var fileName = photo.name || "foto.jpg";
+    var file = blob;
+    try {
+      file = new window.File([blob], fileName, {
+        type: photo.type || "image/jpeg"
+      });
+    } catch (error) {
+      file = blob;
+    }
+    try {
+      var transfer = new window.DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+    } catch (error) {
+      /* Sin DataTransfer no se puede reasignar el archivo; queda la vista previa. */
+    }
+    var url = "";
+    try {
+      url = window.URL.createObjectURL(blob);
+    } catch (error) {
+      url = "";
+    }
+    if (!url) {
+      return;
+    }
+    var wrap = form.querySelector("[data-photo-preview-wrap]");
+    var img = form.querySelector("[data-photo-preview]");
+    if (img) {
+      img.src = url;
+    }
+    if (wrap) {
+      wrap.hidden = false;
+    }
+    input.dataset.previewObjectUrl = url;
+    var status = form.querySelector("[data-photo-status]");
+    if (status) {
+      var kb = Math.max(1, Math.round(blob.size / 1024));
+      status.textContent = "Foto recuperada del borrador (" + kb + " KB).";
+    }
+  }
+
+  function showDraftNotice(form) {
+    if (!form || !form.parentNode || form.querySelector("[data-draft-notice]")) {
+      return;
+    }
+    var notice = document.createElement("div");
+    notice.className = "draft-notice";
+    notice.setAttribute("data-draft-notice", "");
+    notice.setAttribute("role", "status");
+    var text = document.createElement("p");
+    text.textContent =
+      "Borrador recuperado. Revisa los datos y la foto antes de guardar.";
+    notice.appendChild(text);
+    var discard = document.createElement("button");
+    discard.type = "button";
+    discard.className = "btn btn--small btn--ghost";
+    discard.setAttribute("data-draft-discard", "");
+    discard.textContent = "Descartar borrador";
+    notice.appendChild(discard);
+    form.parentNode.insertBefore(notice, form);
+    discard.addEventListener("click", function () {
+      form.dataset.draftSuppressed = "1";
+      var key = draftKeyForForm(form);
+      localDraftSet(key, { clearedAt: Date.now() });
+      deleteDraftRecord(key).catch(function () {});
+      window.location.reload();
+    });
+  }
+
+  function loadDraftForForm(form) {
+    var key = draftKeyForForm(form);
+    var local = localDraftGet(key);
+    return getDraftRecord(key)
+      .catch(function () {
+        return null;
+      })
+      .then(function (stored) {
+        if (local && local.clearedAt) {
+          if (stored && (stored.updatedAt || 0) <= local.clearedAt) {
+            deleteDraftRecord(key).catch(function () {});
+            return null;
+          }
+          local = null;
+        }
+        var useStored =
+          stored &&
+          (!local || (stored.updatedAt || 0) >= (local.updatedAt || 0));
+        var draft = null;
+        if (useStored) {
+          draft = stored;
+        } else if (local && local.html) {
+          draft = {
+            key: key,
+            html: local.html,
+            submitKey: local.submitKey || "",
+            photo: null,
+            updatedAt: local.updatedAt || 0
+          };
+        }
+        if (!draft || !draft.html) {
+          return null;
+        }
+        if (draft.updatedAt && Date.now() - draft.updatedAt > DRAFT_TTL_MS) {
+          localDraftSet(key, { clearedAt: Date.now() });
+          deleteDraftRecord(key).catch(function () {});
+          return null;
+        }
+        return draft;
+      });
+  }
+
+  function setupDraftForForm(form) {
+    var timer = null;
+    var dirty = false;
+
+    function scheduleSave() {
+      dirty = true;
+      if (timer) {
+        window.clearTimeout(timer);
+      }
+      timer = window.setTimeout(function () {
+        timer = null;
+        saveDraftNow(form);
+      }, DRAFT_DEBOUNCE_MS);
+    }
+
+    function saveImmediately() {
+      dirty = true;
+      if (timer) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      saveDraftNow(form);
+    }
+
+    form.addEventListener("input", function (event) {
+      var target = event.target;
+      if (target && target.matches && target.matches('input[type="file"]')) {
+        return;
+      }
+      scheduleSave();
+    });
+
+    form.addEventListener("change", function (event) {
+      var target = event.target;
+      if (target && target.matches && target.matches("input[data-photo-input]")) {
+        saveImmediately();
+        window.setTimeout(function () {
+          saveDraftNow(form);
+        }, 600);
+        return;
+      }
+      scheduleSave();
+    });
+
+    form.addEventListener(
+      "click",
+      function (event) {
+        var target = event.target;
+        if (!target || !target.closest) {
+          return;
+        }
+        var picker = target.closest("[data-photo-camera], [data-photo-gallery]");
+        if (picker && form.contains(picker)) {
+          saveImmediately();
+        }
+      },
+      true
+    );
+
+    form.addEventListener("submit", function () {
+      if (!form.dataset.idempotencyKey) {
+        form.dataset.idempotencyKey = newKey();
+      }
+      saveImmediately();
+    });
+
+    window.addEventListener("pagehide", function () {
+      if (dirty) {
+        saveImmediately();
+      }
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden" && dirty) {
+        saveImmediately();
+      }
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted && dirty) {
+        saveImmediately();
+      }
+    });
+  }
+
+  function restoreDraftForForm(form) {
+    return loadDraftForForm(form)
+      .then(function (draft) {
+        if (!draft) {
+          return false;
+        }
+        form.innerHTML = draft.html;
+        if (draft.submitKey) {
+          form.dataset.idempotencyKey = draft.submitKey;
+        }
+        applyDraftPhoto(form, draft.photo);
+        showDraftNotice(form);
+        return true;
+      })
+      .catch(function () {
+        return false;
+      });
+  }
+
+  function setupDrafts() {
+    var forms = document.querySelectorAll(
+      'form[data-quick-form], form[data-offline-kind="vaccination_new"]'
+    );
+    var chain = Promise.resolve();
+    for (var i = 0; i < forms.length; i += 1) {
+      (function (form) {
+        chain = chain.then(function () {
+          return restoreDraftForForm(form);
+        });
+      })(forms[i]);
+    }
+    return chain.then(function () {
+      var all = document.querySelectorAll(
+        'form[data-quick-form], form[data-offline-kind="vaccination_new"]'
+      );
+      for (var j = 0; j < all.length; j += 1) {
+        setupDraftForForm(all[j]);
+      }
+      refreshCachedToday();
     });
   }
 
@@ -330,6 +854,7 @@
       completedAt: 0,
     };
     return putOp(op).then(function () {
+      clearDraftForForm(form);
       refreshUi();
       scheduleNext();
       return op;
@@ -1074,6 +1599,7 @@
       return;
     }
     if (outcome.type === "success") {
+      clearDraftForForm(form);
       window.location.replace(outcome.url || form.action);
       return;
     }
@@ -1176,7 +1702,8 @@
           }
           setFormSubmitting(form, true);
           clearFormAlert(form);
-          var key = api().newKey();
+          var key = form.dataset.idempotencyKey || api().newKey();
+          form.dataset.idempotencyKey = key;
           var formData = new window.FormData(form);
           if (!formData.get("idempotency_key")) {
             formData.append("idempotency_key", key);
@@ -1441,11 +1968,7 @@
     }
   }
 
-  function init() {
-    if (initialized) {
-      return;
-    }
-    initialized = true;
+  function finishInit() {
     refreshCachedToday();
     setupOfflineUi();
     setupOfflineForms();
@@ -1498,11 +2021,37 @@
     registerServiceWorker();
   }
 
+  function init() {
+    if (initialized) {
+      return;
+    }
+    initialized = true;
+    setupDrafts().then(
+      function () {
+        finishInit();
+        if (readyResolve) {
+          readyResolve();
+          readyResolve = null;
+        }
+      },
+      function () {
+        finishInit();
+        if (readyResolve) {
+          readyResolve();
+          readyResolve = null;
+        }
+      }
+    );
+  }
+
   window.ManantialOffline = {
+    ready: readyPromise,
     newKey: newKey,
     isLoginResponse: isLoginRedirect,
     enqueueFormData: enqueueFormData,
     handleQueuedQuick: handleQueuedQuick,
+    saveDraftNow: saveDraftNow,
+    clearDraft: clearDraftForForm,
     syncNow: syncNow,
     refreshUi: refreshUi,
     extractServerError: extractServerError,

@@ -611,6 +611,27 @@ form.is-offline-queued {
   display: none !important;
 }
 
+.draft-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #c5dfe4;
+  border-radius: 14px;
+  background: #eef7f9;
+  color: #0b4f58;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.draft-notice p {
+  margin: 0;
+  flex: 1 1 220px;
+}
+
 .offline-success {
   margin-top: 4px;
 }
