@@ -1486,10 +1486,66 @@
     return input.closest("form") || document;
   }
 
-  function saveFormDraft(form) {
+  function saveFormDraft(form, photoDataUrl) {
     var offline = window.ManantialOffline;
     if (form && offline && typeof offline.saveDraftNow === "function") {
-      offline.saveDraftNow(form);
+      offline.saveDraftNow(form, photoDataUrl);
+    }
+  }
+
+  function clearFormDraftPhoto(form) {
+    var offline = window.ManantialOffline;
+    if (form && offline && typeof offline.clearDraftPhoto === "function") {
+      offline.clearDraftPhoto(form);
+    }
+  }
+
+  function photoBlobFromDataUrl(dataUrl) {
+    if (typeof dataUrl !== "string" || dataUrl.indexOf("data:image/") !== 0) {
+      return null;
+    }
+    var comma = dataUrl.indexOf(",");
+    if (comma === -1) {
+      return null;
+    }
+    var header = dataUrl.slice(0, comma);
+    var payload = dataUrl.slice(comma + 1);
+    var match = /^data:([^;]+)/.exec(header);
+    var mime = match ? match[1] : "image/jpeg";
+    try {
+      var binary = window.atob(payload);
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mime });
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function persistPhotoDataUrl(input, blob, draftForm) {
+    if (!input || !blob || input.dataset.draftPhotoDataUrl) {
+      return;
+    }
+    if (typeof window.FileReader !== "function") {
+      return;
+    }
+    try {
+      var reader = new window.FileReader();
+      reader.onload = function () {
+        if (typeof reader.result !== "string") {
+          return;
+        }
+        if (input.dataset.draftPhotoDataUrl) {
+          return;
+        }
+        input.dataset.draftPhotoDataUrl = reader.result;
+        saveFormDraft(draftForm, reader.result);
+      };
+      reader.readAsDataURL(blob);
+    } catch (error) {
+      /* El borrador en IndexedDB sigue funcionando. */
     }
   }
 
@@ -1548,6 +1604,10 @@
       input.value = "";
       showPhotoPreview(input, "");
       photoStatus(input, "Formato no admitido. Usa JPG, PNG o WebP.");
+      clearFormDraftPhoto(draftForm);
+      if (input.dataset) {
+        delete input.dataset.draftPhotoDataUrl;
+      }
       saveFormDraft(draftForm);
       return Promise.resolve();
     }
@@ -1574,12 +1634,17 @@
           "Foto lista (" + Math.max(1, Math.round(output.size / 1024)) + " KB). Se guardará con el registro."
         );
         saveFormDraft(draftForm);
+        persistPhotoDataUrl(input, output, draftForm);
       })
       .catch(function () {
         if (file.size > PHOTO_MAX_BYTES) {
           input.value = "";
           showPhotoPreview(input, "");
           photoStatus(input, "No se pudo optimizar y supera 3 MB. Elige otra foto.");
+          clearFormDraftPhoto(draftForm);
+          if (input.dataset) {
+            delete input.dataset.draftPhotoDataUrl;
+          }
           saveFormDraft(draftForm);
           return;
         }
@@ -1762,11 +1827,16 @@
     if (state.capture) {
       state.capture.disabled = true;
     }
+    var maxSide = 1280;
+    var scale = Math.min(
+      1,
+      maxSide / Math.max(video.videoWidth, video.videoHeight)
+    );
     var canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
     var ctx = canvas.getContext("2d");
-    if (!ctx || typeof canvas.toBlob !== "function") {
+    if (!ctx) {
       state.busy = false;
       if (state.capture) {
         state.capture.disabled = false;
@@ -1780,41 +1850,51 @@
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    var dataUrl = "";
+    try {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+    } catch (error) {
+      dataUrl = "";
+    }
+    var blob = photoBlobFromDataUrl(dataUrl);
+    if (!blob) {
+      state.busy = false;
+      if (state.capture) {
+        state.capture.disabled = false;
+      }
+      if (state.status) {
+        state.status.textContent =
+          "No se pudo capturar la foto. Prueba con «Usar cámara del sistema».";
+      }
+      return;
+    }
+    var file;
+    try {
+      file = new File([blob], "camara-" + Date.now() + ".jpg", {
+        type: "image/jpeg",
+      });
+    } catch (error) {
+      file = blob;
+    }
     var input = state.input;
-    canvas.toBlob(
-      function (blob) {
-        if (!blob) {
-          state.busy = false;
-          if (state.capture) {
-            state.capture.disabled = false;
-          }
-          if (state.status) {
-            state.status.textContent = "No se pudo capturar la foto. Inténtalo de nuevo.";
-          }
-          return;
-        }
-        var file;
-        try {
-          file = new File([blob], "camara-" + Date.now() + ".jpg", {
-            type: "image/jpeg",
-          });
-        } catch (error) {
-          file = blob;
-        }
-        if (state.dialog && state.dialog.open) {
-          state.dialog.close();
-        }
-        if (!input) {
-          return;
-        }
-        var draftForm = input.closest("form");
-        assignPhotoInputFile(input, file);
-        saveFormDraft(draftForm);
-        processPhotoFile(input, file);
-      },
-      "image/jpeg",
-      0.92
-    );
+    var draftForm = input ? input.closest("form") : null;
+    if (input) {
+      if (!input.dataset) {
+        input.dataset = {};
+      }
+      input.dataset.draftPhotoDataUrl = dataUrl;
+      /* Se guarda de forma síncrona antes de cualquier recarga del navegador. */
+      saveFormDraft(draftForm, dataUrl);
+      assignPhotoInputFile(input, file);
+    }
+    if (state.dialog && state.dialog.open) {
+      state.dialog.close();
+    }
+    if (!input) {
+      return;
+    }
+    processPhotoFile(input, file);
   }
 
   function setupCameraDialog() {
@@ -1901,6 +1981,11 @@
           var file = input.files && input.files[0];
           if (!file) {
             return;
+          }
+          var nativeForm = input.closest("form");
+          clearFormDraftPhoto(nativeForm);
+          if (input.dataset) {
+            delete input.dataset.draftPhotoDataUrl;
           }
           processPhotoFile(input, file);
         });

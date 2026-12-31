@@ -8,6 +8,7 @@
   var DRAFT_STORE = "drafts";
   var DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
   var DRAFT_LOCAL_PREFIX = "el-manantial.borrador.";
+  var DRAFT_LOCAL_PHOTO_PREFIX = "el-manantial.borrador-foto.";
   var DRAFT_DEBOUNCE_MS = 350;
   var SYNCED_TTL_MS = 15 * 60 * 1000;
   var RETRY_DELAYS = [3000, 10000, 30000, 90000, 300000];
@@ -248,6 +249,70 @@
     }
   }
 
+  function localPhotoGet(key) {
+    try {
+      var raw = window.localStorage.getItem(DRAFT_LOCAL_PHOTO_PREFIX + key);
+      return typeof raw === "string" && raw.indexOf("data:image/") === 0 ? raw : "";
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function localPhotoSet(key, dataUrl) {
+    if (!dataUrl || dataUrl.indexOf("data:image/") !== 0) {
+      return;
+    }
+    try {
+      window.localStorage.setItem(DRAFT_LOCAL_PHOTO_PREFIX + key, dataUrl);
+    } catch (error) {
+      /* Si no cabe en localStorage, IndexedDB sigue siendo la fuente principal. */
+    }
+  }
+
+  function localPhotoRemove(key) {
+    try {
+      window.localStorage.removeItem(DRAFT_LOCAL_PHOTO_PREFIX + key);
+    } catch (error) {
+      /* Sin localStorage la app sigue funcionando. */
+    }
+  }
+
+  function blobFromDataUrl(dataUrl) {
+    if (typeof dataUrl !== "string" || dataUrl.indexOf("data:image/") !== 0) {
+      return null;
+    }
+    var comma = dataUrl.indexOf(",");
+    if (comma === -1) {
+      return null;
+    }
+    var header = dataUrl.slice(0, comma);
+    var payload = dataUrl.slice(comma + 1);
+    var match = /^data:([^;]+)/.exec(header);
+    var mime = match ? match[1] : "image/jpeg";
+    try {
+      var binary = window.atob(payload);
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new window.Blob([bytes], { type: mime });
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function photoFromDataUrl(dataUrl) {
+    var blob = blobFromDataUrl(dataUrl);
+    if (!blob) {
+      return null;
+    }
+    return {
+      name: "foto-camara.jpg",
+      type: blob.type || "image/jpeg",
+      blob: blob
+    };
+  }
+
   function draftKeyForForm() {
     return window.location.pathname || "/";
   }
@@ -363,7 +428,7 @@
     };
   }
 
-  function saveDraftNow(form) {
+  function saveDraftNow(form, photoDataUrl) {
     if (
       !isDraftForm(form) ||
       form.dataset.offlineQueued === "1" ||
@@ -380,6 +445,18 @@
       return Promise.resolve(null);
     }
     var photo = draftPhotoFromForm(form);
+    var photoInput = form.querySelector("input[data-photo-input]");
+    if (photoDataUrl) {
+      localPhotoSet(key, photoDataUrl);
+      if (photoInput && photoInput.dataset) {
+        photoInput.dataset.draftPhotoDataUrl = photoDataUrl;
+      }
+    } else if (!photo) {
+      localPhotoRemove(key);
+      if (photoInput && photoInput.dataset) {
+        delete photoInput.dataset.draftPhotoDataUrl;
+      }
+    }
     var submitKey = form.dataset.idempotencyKey || "";
     localDraftSet(key, {
       html: html,
@@ -400,12 +477,24 @@
     });
   }
 
+  function clearDraftPhotoForForm(form) {
+    var key = draftKeyForForm(form);
+    localPhotoRemove(key);
+    if (form) {
+      var input = form.querySelector("input[data-photo-input]");
+      if (input && input.dataset) {
+        delete input.dataset.draftPhotoDataUrl;
+      }
+    }
+  }
+
   function clearDraftForForm(form) {
     if (form) {
       form.dataset.draftSuppressed = "1";
     }
     var key = draftKeyForForm(form);
     localDraftSet(key, { clearedAt: Date.now() });
+    localPhotoRemove(key);
     return deleteDraftRecord(key).catch(function () {
       return null;
     });
@@ -484,6 +573,7 @@
       form.dataset.draftSuppressed = "1";
       var key = draftKeyForForm(form);
       localDraftSet(key, { clearedAt: Date.now() });
+      localPhotoRemove(key);
       deleteDraftRecord(key).catch(function () {});
       window.location.reload();
     });
@@ -500,22 +590,40 @@
         if (local && local.clearedAt) {
           if (stored && (stored.updatedAt || 0) <= local.clearedAt) {
             deleteDraftRecord(key).catch(function () {});
+            localPhotoRemove(key);
             return null;
           }
           local = null;
         }
+        var localPhotoDataUrl = local ? localPhotoGet(key) : "";
+        var localPhoto = localPhotoDataUrl
+          ? photoFromDataUrl(localPhotoDataUrl)
+          : null;
         var useStored =
           stored &&
           (!local || (stored.updatedAt || 0) >= (local.updatedAt || 0));
         var draft = null;
         if (useStored) {
           draft = stored;
+          if (
+            localPhoto &&
+            local &&
+            (local.updatedAt || 0) >= (draft.updatedAt || 0)
+          ) {
+            if (!draft.photo) {
+              draft.photo = localPhoto;
+            }
+            if (localPhotoDataUrl) {
+              draft.photoDataUrl = localPhotoDataUrl;
+            }
+          }
         } else if (local && local.html) {
           draft = {
             key: key,
             html: local.html,
             submitKey: local.submitKey || "",
-            photo: null,
+            photo: localPhoto,
+            photoDataUrl: localPhoto ? localPhotoDataUrl : "",
             updatedAt: local.updatedAt || 0
           };
         }
@@ -524,6 +632,7 @@
         }
         if (draft.updatedAt && Date.now() - draft.updatedAt > DRAFT_TTL_MS) {
           localDraftSet(key, { clearedAt: Date.now() });
+          localPhotoRemove(key);
           deleteDraftRecord(key).catch(function () {});
           return null;
         }
@@ -623,6 +732,12 @@
         form.innerHTML = draft.html;
         if (draft.submitKey) {
           form.dataset.idempotencyKey = draft.submitKey;
+        }
+        if (draft.photoDataUrl) {
+          var photoInput = form.querySelector("input[data-photo-input]");
+          if (photoInput && photoInput.dataset) {
+            photoInput.dataset.draftPhotoDataUrl = draft.photoDataUrl;
+          }
         }
         applyDraftPhoto(form, draft.photo);
         showDraftNotice(form);
@@ -2051,6 +2166,7 @@
     enqueueFormData: enqueueFormData,
     handleQueuedQuick: handleQueuedQuick,
     saveDraftNow: saveDraftNow,
+    clearDraftPhoto: clearDraftPhotoForForm,
     clearDraft: clearDraftForForm,
     syncNow: syncNow,
     refreshUi: refreshUi,

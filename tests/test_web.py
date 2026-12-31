@@ -3124,6 +3124,8 @@ def test_offline_assets_prefetch_manifest_and_hooks(client, add_animal):
     app_js = body(client.get("/js/app.js"))
     assert "saveFormDraft" in app_js
     assert "getUserMedia" in app_js
+    assert "clearDraftPhoto" in app_js
+    assert "draftPhotoDataUrl" in app_js
     assert 'id="camera-dialog"' in weight_page
     assert "data-camera-capture" in weight_page
     assert "data-camera-native" in weight_page
