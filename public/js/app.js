@@ -1733,14 +1733,14 @@
           return;
         }
         stopCameraStream();
-        if (dialog.open) {
-          dialog.close();
+        state.busy = true;
+        if (capture) {
+          capture.disabled = true;
         }
         if (status) {
           status.textContent =
-            "No se pudo abrir la cámara en la app; se usará la cámara del sistema.";
+            "No se pudo abrir la cámara aquí. Toca «Usar cámara del sistema» o revisa el permiso de cámara del navegador.";
         }
-        fallbackToNativeCamera(input);
       }
     );
     return true;
@@ -1824,6 +1824,7 @@
     }
     var close = dialog.querySelector("[data-camera-close]");
     var capture = dialog.querySelector("[data-camera-capture]");
+    var nativeButton = dialog.querySelector("[data-camera-native]");
     if (close) {
       close.addEventListener("click", function () {
         dialog.close();
@@ -1831,6 +1832,17 @@
     }
     if (capture) {
       capture.addEventListener("click", captureCameraFrame);
+    }
+    if (nativeButton) {
+      nativeButton.addEventListener("click", function () {
+        var input = cameraState && cameraState.input;
+        if (dialog.open) {
+          dialog.close();
+        }
+        if (input) {
+          fallbackToNativeCamera(input);
+        }
+      });
     }
     dialog.addEventListener("click", function (event) {
       if (event.target === dialog) {

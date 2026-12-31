@@ -3293,9 +3293,17 @@ form.is-offline-queued {
 
 .camera-dialog__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  gap: 10px;
   padding: 12px 14px 14px;
   border-top: 1px solid rgba(242, 251, 251, 0.14);
+}
+
+.camera-dialog__actions .btn--ghost {
+  border-color: rgba(242, 251, 251, 0.28);
+  background: rgba(242, 251, 251, 0.08);
+  color: #f2fbfb;
 }
 
 .photo-dialog {

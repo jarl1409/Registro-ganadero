@@ -3126,6 +3126,7 @@ def test_offline_assets_prefetch_manifest_and_hooks(client, add_animal):
     assert "getUserMedia" in app_js
     assert 'id="camera-dialog"' in weight_page
     assert "data-camera-capture" in weight_page
+    assert "data-camera-native" in weight_page
 
     vaccination_page = body(client.get(f"/animales/{animal_id}/vacunar"))
     assert 'data-offline-form' in vaccination_page
