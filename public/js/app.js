@@ -895,6 +895,9 @@
 
       // Se envía por fetch para poder conservar la foto elegida si el servidor
       // responde con un error de validación (p. ej. pesaje duplicado).
+      var photoInput = form.querySelector('input[name="photo"]');
+
+      function sendNow() {
       var offline = window.ManantialOffline || null;
       var key = offline
         ? form.dataset.idempotencyKey || offline.newKey()
@@ -906,7 +909,6 @@
       if (key && !formData.get("idempotency_key")) {
         formData.append("idempotency_key", key);
       }
-      var photoInput = form.querySelector('input[name="photo"]');
       var previewUrl =
         photoInput && photoInput.dataset ? photoInput.dataset.previewObjectUrl || "" : "";
 
@@ -995,6 +997,17 @@
             finishSaving();
           }
         });
+      }
+
+      if (
+        photoInput &&
+        photoInput._photoProcessing &&
+        typeof photoInput._photoProcessing.then === "function"
+      ) {
+        photoInput._photoProcessing.then(sendNow, sendNow);
+      } else {
+        sendNow();
+      }
     });
   }
 
@@ -1513,6 +1526,332 @@
     }
   }
 
+  function assignPhotoInputFile(input, file) {
+    try {
+      var transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function processPhotoFile(input, file) {
+    var scope = photoScope(input);
+    var remove = scope.querySelector("[data-photo-remove]");
+    if (remove) {
+      remove.checked = false;
+    }
+    var draftForm = input.closest("form");
+    if (file.type && PHOTO_TYPES.indexOf(file.type) === -1) {
+      input.value = "";
+      showPhotoPreview(input, "");
+      photoStatus(input, "Formato no admitido. Usa JPG, PNG o WebP.");
+      saveFormDraft(draftForm);
+      return Promise.resolve();
+    }
+
+    photoStatus(input, "Optimizando foto…");
+    var processing = compressPhoto(file)
+      .then(function (blob) {
+        if (blob.size > PHOTO_MAX_BYTES) {
+          throw new Error("La foto comprimida sigue siendo demasiado grande.");
+        }
+        var baseName = (file.name || "foto").replace(/\.[^.]+$/, "");
+        var output;
+        try {
+          output = new File([blob], baseName + ".jpg", { type: "image/jpeg" });
+        } catch (error) {
+          output = blob;
+        }
+        assignPhotoInputFile(input, output);
+        var url = window.URL.createObjectURL(output);
+        showPhotoPreview(input, url);
+        input.dataset.previewObjectUrl = url;
+        photoStatus(
+          input,
+          "Foto lista (" + Math.max(1, Math.round(output.size / 1024)) + " KB). Se guardará con el registro."
+        );
+        saveFormDraft(draftForm);
+      })
+      .catch(function () {
+        if (file.size > PHOTO_MAX_BYTES) {
+          input.value = "";
+          showPhotoPreview(input, "");
+          photoStatus(input, "No se pudo optimizar y supera 3 MB. Elige otra foto.");
+          saveFormDraft(draftForm);
+          return;
+        }
+        if (!input.files || !input.files[0]) {
+          assignPhotoInputFile(input, file);
+        }
+        var fallbackUrl = window.URL.createObjectURL(file);
+        showPhotoPreview(input, fallbackUrl);
+        input.dataset.previewObjectUrl = fallbackUrl;
+        photoStatus(
+          input,
+          "Se usará la foto original (" + Math.max(1, Math.round(file.size / 1024)) + " KB)."
+        );
+        saveFormDraft(draftForm);
+      });
+    input._photoProcessing = processing;
+    processing.then(
+      function () {
+        if (input._photoProcessing === processing) {
+          input._photoProcessing = null;
+        }
+      },
+      function () {
+        if (input._photoProcessing === processing) {
+          input._photoProcessing = null;
+        }
+      }
+    );
+    return processing;
+  }
+
+  var cameraState = null;
+
+  function stopCameraStream() {
+    if (!cameraState || !cameraState.stream) {
+      return;
+    }
+    var tracks =
+      typeof cameraState.stream.getTracks === "function"
+        ? cameraState.stream.getTracks()
+        : [];
+    for (var i = 0; i < tracks.length; i += 1) {
+      try {
+        tracks[i].stop();
+      } catch (error) {
+        /* La pista ya estaba detenida. */
+      }
+    }
+    cameraState.stream = null;
+  }
+
+  function fallbackToNativeCamera(input) {
+    input.setAttribute("capture", "environment");
+    try {
+      input.click();
+    } catch (error) {
+      photoStatus(input, "No se pudo abrir la cámara. Usa Galería.");
+    }
+  }
+
+  function openCameraCapture(input) {
+    var dialog = document.getElementById("camera-dialog");
+    var video = dialog ? dialog.querySelector("[data-camera-video]") : null;
+    if (
+      !dialog ||
+      !video ||
+      typeof dialog.showModal !== "function" ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== "function"
+    ) {
+      return false;
+    }
+    var status = dialog.querySelector("[data-camera-status]");
+    var capture = dialog.querySelector("[data-camera-capture]");
+    stopCameraStream();
+    var state = {
+      input: input,
+      stream: null,
+      dialog: dialog,
+      video: video,
+      status: status,
+      capture: capture,
+      busy: false,
+    };
+    cameraState = state;
+    if (status) {
+      status.textContent = "Solicitando permiso para usar la cámara…";
+    }
+    if (capture) {
+      capture.disabled = true;
+    }
+    try {
+      video.pause();
+    } catch (error) {
+      /* El video aún no estaba reproduciendo. */
+    }
+    video.srcObject = null;
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+
+    var request;
+    try {
+      request = navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+      });
+    } catch (error) {
+      if (dialog.open) {
+        dialog.close();
+      }
+      fallbackToNativeCamera(input);
+      return true;
+    }
+    request.then(
+      function (stream) {
+        if (cameraState !== state || !dialog.open) {
+          var tracks =
+            typeof stream.getTracks === "function" ? stream.getTracks() : [];
+          for (var i = 0; i < tracks.length; i += 1) {
+            try {
+              tracks[i].stop();
+            } catch (error) {
+              /* La pista ya estaba detenida. */
+            }
+          }
+          return;
+        }
+        state.stream = stream;
+        video.srcObject = stream;
+        video.muted = true;
+        video.setAttribute("playsinline", "");
+        video.setAttribute("autoplay", "");
+        var playing = video.play();
+        if (playing && typeof playing.catch === "function") {
+          playing.catch(function () {});
+        }
+        if (status) {
+          status.textContent = "Encuadra el animal y pulsa Capturar foto.";
+        }
+        if (capture) {
+          capture.disabled = false;
+        }
+      },
+      function () {
+        if (cameraState !== state) {
+          return;
+        }
+        stopCameraStream();
+        if (dialog.open) {
+          dialog.close();
+        }
+        if (status) {
+          status.textContent =
+            "No se pudo abrir la cámara en la app; se usará la cámara del sistema.";
+        }
+        fallbackToNativeCamera(input);
+      }
+    );
+    return true;
+  }
+
+  function captureCameraFrame() {
+    var state = cameraState;
+    if (!state || state.busy || !state.dialog || !state.dialog.open) {
+      return;
+    }
+    var video = state.video;
+    if (!video.videoWidth || !video.videoHeight) {
+      if (state.status) {
+        state.status.textContent = "La cámara aún está iniciando. Inténtalo de nuevo.";
+      }
+      return;
+    }
+    state.busy = true;
+    if (state.capture) {
+      state.capture.disabled = true;
+    }
+    var canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    var ctx = canvas.getContext("2d");
+    if (!ctx || typeof canvas.toBlob !== "function") {
+      state.busy = false;
+      if (state.capture) {
+        state.capture.disabled = false;
+      }
+      if (state.status) {
+        state.status.textContent =
+          "Este navegador no permite capturar la foto aquí. Usa Galería.";
+      }
+      return;
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    var input = state.input;
+    canvas.toBlob(
+      function (blob) {
+        if (!blob) {
+          state.busy = false;
+          if (state.capture) {
+            state.capture.disabled = false;
+          }
+          if (state.status) {
+            state.status.textContent = "No se pudo capturar la foto. Inténtalo de nuevo.";
+          }
+          return;
+        }
+        var file;
+        try {
+          file = new File([blob], "camara-" + Date.now() + ".jpg", {
+            type: "image/jpeg",
+          });
+        } catch (error) {
+          file = blob;
+        }
+        if (state.dialog && state.dialog.open) {
+          state.dialog.close();
+        }
+        if (!input) {
+          return;
+        }
+        var draftForm = input.closest("form");
+        assignPhotoInputFile(input, file);
+        saveFormDraft(draftForm);
+        processPhotoFile(input, file);
+      },
+      "image/jpeg",
+      0.92
+    );
+  }
+
+  function setupCameraDialog() {
+    var dialog = document.getElementById("camera-dialog");
+    if (!dialog) {
+      return;
+    }
+    var close = dialog.querySelector("[data-camera-close]");
+    var capture = dialog.querySelector("[data-camera-capture]");
+    if (close) {
+      close.addEventListener("click", function () {
+        dialog.close();
+      });
+    }
+    if (capture) {
+      capture.addEventListener("click", captureCameraFrame);
+    }
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) {
+        dialog.close();
+      }
+    });
+    dialog.addEventListener("close", function () {
+      stopCameraStream();
+      var video = dialog.querySelector("[data-camera-video]");
+      if (video) {
+        video.srcObject = null;
+      }
+      cameraState = null;
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden && dialog.open) {
+        dialog.close();
+      }
+    });
+  }
+
   function setupPhotoPickers() {
     var inputs = document.querySelectorAll("input[data-photo-input]");
     for (var i = 0; i < inputs.length; i += 1) {
@@ -1524,6 +1863,9 @@
 
         if (camera) {
           camera.addEventListener("click", function () {
+            if (openCameraCapture(input)) {
+              return;
+            }
             input.setAttribute("capture", "environment");
             input.click();
           });
@@ -1548,64 +1890,7 @@
           if (!file) {
             return;
           }
-          if (remove) {
-            remove.checked = false;
-          }
-          var draftForm = input.closest("form");
-          if (file.type && PHOTO_TYPES.indexOf(file.type) === -1) {
-            input.value = "";
-            showPhotoPreview(input, "");
-            photoStatus(input, "Formato no admitido. Usa JPG, PNG o WebP.");
-            saveFormDraft(draftForm);
-            return;
-          }
-
-          photoStatus(input, "Optimizando foto…");
-          compressPhoto(file)
-            .then(function (blob) {
-              if (blob.size > PHOTO_MAX_BYTES) {
-                throw new Error("La foto comprimida sigue siendo demasiado grande.");
-              }
-              var baseName = (file.name || "foto").replace(/\.[^.]+$/, "");
-              var output;
-              try {
-                output = new File([blob], baseName + ".jpg", { type: "image/jpeg" });
-              } catch (error) {
-                output = blob;
-              }
-              try {
-                var transfer = new DataTransfer();
-                transfer.items.add(output);
-                input.files = transfer.files;
-              } catch (error) {
-                /* Navegador antiguo: se enviará el archivo original. */
-              }
-              var url = window.URL.createObjectURL(output);
-              showPhotoPreview(input, url);
-              input.dataset.previewObjectUrl = url;
-              photoStatus(
-                input,
-                "Foto lista (" + Math.max(1, Math.round(output.size / 1024)) + " KB). Se guardará con el registro."
-              );
-              saveFormDraft(draftForm);
-            })
-            .catch(function () {
-              if (file.size > PHOTO_MAX_BYTES) {
-                input.value = "";
-                showPhotoPreview(input, "");
-                photoStatus(input, "No se pudo optimizar y supera 3 MB. Elige otra foto.");
-                saveFormDraft(draftForm);
-                return;
-              }
-              var fallbackUrl = window.URL.createObjectURL(file);
-              showPhotoPreview(input, fallbackUrl);
-              input.dataset.previewObjectUrl = fallbackUrl;
-              photoStatus(
-                input,
-                "Se usará la foto original (" + Math.max(1, Math.round(file.size / 1024)) + " KB)."
-              );
-              saveFormDraft(draftForm);
-            });
+          processPhotoFile(input, file);
         });
       })(inputs[i]);
     }
@@ -2293,6 +2578,7 @@
     setupLiveSearch();
     setupPendingSearch();
     setupPhotoPickers();
+    setupCameraDialog();
     setupPhotoDialog();
     setupPurchaseForm();
     setupSupplyDoseFields();

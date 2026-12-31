@@ -1760,12 +1760,13 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault(
-            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+            "Permissions-Policy", "camera=(self), microphone=(), geolocation=()"
         )
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'self'; form-action 'self'; "
             "frame-ancestors 'self'; worker-src 'self'; "
+            "media-src 'self' blob:; "
             "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com; "
             "style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'",
         )
