@@ -1625,6 +1625,79 @@ def create_app(test_config: dict | None = None) -> Flask:
             return redirect(url_for("edit_login", next=target))
         return None
 
+    def request_idempotency_key() -> str:
+        key = (
+            request.headers.get("X-Idempotency-Key")
+            or request.form.get("idempotency_key")
+            or ""
+        ).strip()
+        if not (6 <= len(key) <= 100):
+            return ""
+        if not all(char.isalnum() or char in "-_.:" for char in key):
+            return ""
+        return key
+
+    @app.before_request
+    def replay_idempotent_request():
+        if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+            return None
+        key = request_idempotency_key()
+        if not key:
+            return None
+        g.idempotency_key = key
+        try:
+            conn = _request_db()
+        except db.ConfigError:
+            return None
+        record = db.fetch_one(
+            conn,
+            "SELECT * FROM idempotency_keys WHERE key = ?",
+            (key,),
+        )
+        if record is None:
+            return None
+        if record["method"] != request.method or record["path"] != request.path:
+            return ("", 409)
+        g.idempotency_replay = True
+        if record["location"]:
+            status = record["status"] if 300 <= record["status"] < 400 else 302
+            return redirect(record["location"], code=status)
+        return ("", record["status"] or 204)
+
+    @app.after_request
+    def store_idempotent_response(response):
+        key = getattr(g, "idempotency_key", "")
+        if not key or getattr(g, "idempotency_replay", False):
+            return response
+        if response.status_code >= 400:
+            return response
+        location = response.headers.get("Location", "")
+        if 300 <= response.status_code < 400:
+            target = urlsplit(location).path if location else ""
+            if not target or target in ("/acceso-edicion", "/salir-edicion"):
+                return response
+        try:
+            conn = _request_db()
+            db.execute_write(
+                conn,
+                """
+                INSERT OR IGNORE INTO idempotency_keys
+                    (key, method, path, status, location, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    key,
+                    request.method,
+                    request.path,
+                    response.status_code,
+                    location,
+                    domain.now_iso(),
+                ),
+            )
+        except Exception:
+            pass
+        return response
+
     try:
         db.init_db()
     except db.ConfigError:
@@ -1692,7 +1765,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; base-uri 'self'; form-action 'self'; "
-            "frame-ancestors 'self'; "
+            "frame-ancestors 'self'; worker-src 'self'; "
             "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com; "
             "style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'",
         )
@@ -3951,6 +4024,24 @@ def create_app(test_config: dict | None = None) -> Flask:
             ),
         }
         return _download_json(f"respaldo-ganaderia-{_today_iso()}.json", payload)
+
+    @app.get("/offline/prefetch.json")
+    def offline_prefetch():
+        conn = _request_db()
+        animal_rows = db.fetch_all(
+            conn,
+            """
+            SELECT id FROM animals
+            WHERE is_deleted = 0
+            ORDER BY id ASC
+            LIMIT 300
+            """,
+        )
+        urls = [url_for("animals_list"), url_for("animals_list", estado="Activo")]
+        for row in animal_rows:
+            urls.append(url_for("weight_quick", animal_id=row["id"]))
+            urls.append(url_for("vaccination_quick", animal_id=row["id"]))
+        return jsonify({"urls": urls})
 
     @app.get("/salud")
     def health():

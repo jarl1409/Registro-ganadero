@@ -111,7 +111,8 @@
       {{ icon('alert', 16) }} <span data-quick-alert-text>{% if errors %}Revisa los datos del pesaje.{% endif %}</span>
     </div>
 
-    <form class="quick-form" method="post" action="{{ url_for('weight_quick_create', animal_id=animal.id) }}" id="form-peso-rapido" enctype="multipart/form-data" data-quick-form>
+    <form class="quick-form" method="post" action="{{ url_for('weight_quick_create', animal_id=animal.id) }}" id="form-peso-rapido" enctype="multipart/form-data" data-quick-form
+          data-offline-form data-offline-kind="weight_new" data-offline-animal="{{ animal.ear_tag }}" data-offline-animal-id="{{ animal.id }}">
       <div class="quick-weight">
         <label for="peso-kg">Peso</label>
         <div class="quick-weight__control">
@@ -193,5 +194,23 @@
     </form>
   </section>
   {% endif %}
+
+  <section class="card quick-success offline-success" data-offline-success hidden aria-labelledby="offline-success-title">
+    <div class="quick-success__icon" aria-hidden="true">{{ icon('check-plain', 30) }}</div>
+    <div class="quick-success__body">
+      <p class="eyebrow">Guardado en este dispositivo</p>
+      <h2 id="offline-success-title" data-offline-success-title>{{ animal.ear_tag }}</h2>
+      <p class="quick-success__meta" data-offline-success-text>Pendiente de sincronizar. Puedes seguir pesando; se enviará automáticamente al volver la señal.</p>
+      <p class="offline-success__hint">El pesaje y su foto se conservan aquí hasta que el servidor los confirme.</p>
+    </div>
+    <div class="quick-success__photo" data-offline-success-photo-wrap hidden>
+      <img alt="Vista previa de la foto pendiente de sincronizar" data-offline-success-photo>
+    </div>
+    <div class="quick-success__actions">
+      <a class="btn btn--primary" href="{{ url_for('animals_list', estado='Activo') }}">Seguir pesando</a>
+      <button class="btn btn--ghost" type="button" data-offline-open-panel>Ver pendientes</button>
+      <a class="btn btn--ghost" href="{{ url_for('animal_detail', animal_id=animal.id) }}">Volver a la ficha</a>
+    </div>
+  </section>
 </div>
 {% endblock %}

@@ -99,3 +99,44 @@ def test_init_db_new_schema_has_no_products_catalog_or_product_id(tmp_path, monk
     assert "product_id" not in columns
     assert {"formula_type", "dose_ml", "per_kg", "options", "rounding"} <= columns
     assert count == 0
+
+
+def test_init_db_creates_and_prunes_idempotency_keys(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "idempotency.db"))
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    db.init_db()
+    connection = db.connect()
+    try:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        assert "idempotency_keys" in tables
+        connection.execute(
+            "INSERT INTO idempotency_keys (key, method, path, status, location, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("old-key-001", "POST", "/animales/nuevo", 302, "/animales/1", "2000-01-01T00:00:00+00:00"),
+        )
+        connection.execute(
+            "INSERT INTO idempotency_keys (key, method, path, status, location, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("new-key-001", "POST", "/animales/nuevo", 302, "/animales/2", "2999-01-01T00:00:00+00:00"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    db.init_db()
+    verified = db.connect()
+    try:
+        keys = [
+            row["key"]
+            for row in db.fetch_all(
+                verified, "SELECT key FROM idempotency_keys ORDER BY key"
+            )
+        ]
+    finally:
+        verified.close()
+    assert keys == ["new-key-001"]

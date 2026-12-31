@@ -34,7 +34,8 @@
     </div>
     {% endif %}
 
-    <form class="quick-form" method="post" action="{{ url_for('vaccination_quick', animal_id=animal.id) }}" id="form-vacuna-rapida">
+    <form class="quick-form" method="post" action="{{ url_for('vaccination_quick', animal_id=animal.id) }}" id="form-vacuna-rapida"
+          data-offline-form data-offline-kind="vaccination_new" data-offline-animal="{{ animal.ear_tag }}" data-offline-animal-id="{{ animal.id }}">
       <div class="quick-meta">
         <div class="quick-field quick-date{% if errors.get('date') %} has-error{% endif %}" data-quick-date data-today="{{ today_iso }}">
           <span class="quick-field__label" id="vacuna-date-label">Fecha</span>
@@ -157,6 +158,21 @@
       </div>
       <p class="form-hint">Puedes agregar varias vacunas en este mismo registro; cada una queda en el historial sanitario y en sus recordatorios.</p>
     </form>
+  </section>
+
+  <section class="card quick-success offline-success" data-offline-success hidden aria-labelledby="offline-success-title">
+    <div class="quick-success__icon" aria-hidden="true">{{ icon('check-plain', 30) }}</div>
+    <div class="quick-success__body">
+      <p class="eyebrow">Guardado en este dispositivo</p>
+      <h2 id="offline-success-title" data-offline-success-title>{{ animal.ear_tag }}</h2>
+      <p class="quick-success__meta" data-offline-success-text>Pendiente de sincronizar. Puedes seguir trabajando; se enviará automáticamente al volver la señal.</p>
+      <p class="offline-success__hint">Las vacunas se conservan aquí hasta que el servidor las confirme.</p>
+    </div>
+    <div class="quick-success__actions">
+      <a class="btn btn--primary" href="{{ url_for('animals_list', estado='Activo') }}">Elegir otro animal</a>
+      <button class="btn btn--ghost" type="button" data-offline-open-panel>Ver pendientes</button>
+      <a class="btn btn--ghost" href="{{ url_for('animal_detail', animal_id=animal.id) }}#sanidad">Volver a la ficha</a>
+    </div>
   </section>
 </div>
 {% endblock %}

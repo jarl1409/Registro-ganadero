@@ -53,6 +53,25 @@
     </div>
   </header>
 
+  <div class="offline-status" data-offline-status hidden>
+    <div class="container offline-status__bar">
+      <span class="offline-status__dot" aria-hidden="true"></span>
+      <p class="offline-status__text" data-offline-status-text role="status" aria-live="polite"></p>
+      <span class="offline-status__count" data-offline-count hidden></span>
+      <div class="offline-status__actions">
+        <button class="btn btn--small btn--ghost" type="button" data-offline-sync hidden>Sincronizar</button>
+        <button class="btn btn--small btn--ghost" type="button" data-offline-refresh hidden>Actualizar vista</button>
+        <button class="btn btn--small btn--soft" type="button" data-offline-toggle aria-expanded="false" aria-controls="offline-panel" hidden>
+          Registros <span data-offline-toggle-count>0</span>
+        </button>
+      </div>
+    </div>
+    <div class="container offline-panel" id="offline-panel" data-offline-panel hidden>
+      <ul class="offline-list" data-offline-list></ul>
+    </div>
+  </div>
+  <div class="offline-toast" data-offline-toast role="status" aria-live="polite" hidden></div>
+
   <main id="contenido" class="container main">
     {% if notices %}
     <div class="notices" aria-live="polite">
@@ -86,6 +105,7 @@
   </footer>
 
   {% block scripts %}{% endblock %}
+  <script src="{{ static_asset('js/offline.js') }}" defer></script>
   <script src="{{ static_asset('js/app.js') }}" defer></script>
   <dialog class="photo-dialog" id="photo-dialog" aria-labelledby="photo-dialog-caption">
     <div class="photo-dialog__top">

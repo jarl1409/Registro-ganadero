@@ -19,7 +19,8 @@
 </section>
 
 <div class="form-layout">
-  <form class="card form-card form-card--wide" method="post" action="{{ url_for('vaccination_edit', vaccination_id=vaccination.id) }}" data-vaccine-block data-dose-weight="{{ dose_weight_kg }}">
+  <form class="card form-card form-card--wide" method="post" action="{{ url_for('vaccination_edit', vaccination_id=vaccination.id) }}" data-vaccine-block data-dose-weight="{{ dose_weight_kg }}"
+        data-offline-form data-offline-kind="vaccination_edit" data-offline-animal="{{ animal.ear_tag }}">
     {% if errors %}
     <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados antes de guardar.</div>
     {% endif %}

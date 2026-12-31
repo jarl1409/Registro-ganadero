@@ -895,28 +895,94 @@
 
       // Se envía por fetch para poder conservar la foto elegida si el servidor
       // responde con un error de validación (p. ej. pesaje duplicado).
+      var offline = window.ManantialOffline || null;
+      var key = offline ? offline.newKey() : "";
+      var formData = new window.FormData(form);
+      if (key && !formData.get("idempotency_key")) {
+        formData.append("idempotency_key", key);
+      }
+      var photoInput = form.querySelector('input[name="photo"]');
+      var previewUrl =
+        photoInput && photoInput.dataset ? photoInput.dataset.previewObjectUrl || "" : "";
+
+      function queueForLater() {
+        if (!offline) {
+          setAlert("No se pudo guardar el pesaje. Revisa tu conexión e inténtalo de nuevo.");
+          finishSaving();
+          return;
+        }
+        offline.enqueueFormData(form, formData, key).then(
+          function (op) {
+            offline.handleQueuedQuick(form, op, previewUrl);
+            finishSaving();
+          },
+          function (error) {
+            setAlert(offline.friendlyStorageError(error));
+            finishSaving();
+          }
+        );
+      }
+
+      var requestHeaders = { "X-Requested-With": "XMLHttpRequest" };
+      if (key) {
+        requestHeaders["X-Idempotency-Key"] = key;
+      }
       window
         .fetch(form.action, {
           method: "POST",
-          body: new window.FormData(form),
+          body: formData,
           credentials: "same-origin",
-          headers: { "X-Requested-With": "XMLHttpRequest" },
+          headers: requestHeaders,
         })
-        .then(function (response) {
-          if (response.redirected && response.ok) {
-            window.location.assign(response.url);
+        .then(
+          function (response) {
+            if (offline && offline.isLoginResponse(response)) {
+              offline
+                .enqueueFormData(form, formData, key)
+                .then(
+                  function () {
+                    window.location.assign(response.url);
+                  },
+                  function (error) {
+                    setAlert(offline.friendlyStorageError(error));
+                    finishSaving();
+                  }
+                );
+              return null;
+            }
+            if (response.redirected && response.ok) {
+              window.location.assign(response.url);
+              return null;
+            }
+            if (response.ok) {
+              window.location.assign(response.url || form.action);
+              return null;
+            }
+            if (response.status === 422) {
+              return response.text().then(function (html) {
+                showServerErrors(html);
+              });
+            }
+            if (
+              response.status >= 500 ||
+              response.status === 408 ||
+              response.status === 429
+            ) {
+              queueForLater();
+              return null;
+            }
+            throw new Error("HTTP " + response.status);
+          },
+          function () {
+            queueForLater();
             return null;
           }
-          if (response.status === 422) {
-            return response.text().then(function (html) {
-              showServerErrors(html);
-            });
+        )
+        .catch(function (error) {
+          if (error && /^HTTP /.test(error.message || "")) {
+            setAlert("No se pudo guardar el pesaje. Inténtalo de nuevo.");
+            finishSaving();
           }
-          throw new Error("HTTP " + response.status);
-        })
-        .catch(function () {
-          setAlert("No se pudo guardar el pesaje. Revisa tu conexión e inténtalo de nuevo.");
-          finishSaving();
         });
     });
   }

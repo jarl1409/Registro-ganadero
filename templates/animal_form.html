@@ -25,7 +25,9 @@
 
 <div class="form-layout">
   <form class="card form-card form-card--wide" method="post"
-        action="{{ url_for('animal_new') if mode == 'new' else url_for('animal_edit', animal_id=animal.id) }}">
+        action="{{ url_for('animal_new') if mode == 'new' else url_for('animal_edit', animal_id=animal.id) }}"
+        data-offline-form data-offline-kind="{{ 'animal_new' if mode == 'new' else 'animal_edit' }}"
+        data-offline-animal="{{ form.ear_tag }}">
     {% if errors %}
     <div class="form-alert" role="alert">
       {{ icon('alert', 18) }}

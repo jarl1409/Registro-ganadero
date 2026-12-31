@@ -2926,3 +2926,202 @@ def test_compact_record_tables_keep_full_details_in_dialogs(client, add_animal):
     assert f'action="/vacunaciones/' in animal_page and '/eliminar' in animal_page
     assert f'href="/pesos/' in animal_page and '/editar' in animal_page
     assert f'href="/vacunaciones/' in animal_page and '/editar' in animal_page
+
+
+def test_idempotent_replays_do_not_duplicate_animal_weight_or_vaccination(
+    client, add_animal
+):
+    _ensure_medicine_supplies(client, "Fiebre aftosa")
+
+    animal_key = "offline-animal-replay-001"
+    animal_data = {
+        "ear_tag": "C-001",
+        "name": "Canela",
+        "sex": "Hembra",
+        "breed": "Brahman",
+        "birth_date": "",
+        "entry_date": "",
+        "lot": "",
+        "status": "Activo",
+        "notes": "",
+        "idempotency_key": animal_key,
+    }
+    first = client.post("/animales/nuevo", data=animal_data)
+    assert first.status_code == 302
+    animal_location = first.headers["Location"]
+    animal_id = animal_id_from(first)
+    assert len(_backup(client)["animales"]) == 1
+
+    repeated = client.post("/animales/nuevo", data=animal_data)
+    assert repeated.status_code == 302
+    assert repeated.headers["Location"] == animal_location
+    backup = _backup(client)
+    assert len(backup["animales"]) == 1
+    assert backup["animales"][0]["ear_tag"] == "C-001"
+
+    # Una clave ya usada en otra ruta no se reutiliza silenciosamente.
+    mismatch = client.post(
+        f"/animales/{animal_id}/pesar",
+        data={"date": today_iso(), "kg": "320", "operator": "Ana", "notes": ""},
+        headers={"X-Idempotency-Key": animal_key},
+    )
+    assert mismatch.status_code == 409
+
+    # Un envío inválido no ocupa la clave: el mismo key sirve para corregirlo.
+    invalid_key = "offline-invalid-replay-001"
+    invalid = client.post(
+        "/animales/nuevo",
+        data={
+            "ear_tag": "",
+            "sex": "",
+            "status": "Activo",
+            "birth_date": "",
+            "entry_date": "",
+            "idempotency_key": invalid_key,
+        },
+    )
+    assert invalid.status_code == 422
+    corrected = client.post(
+        "/animales/nuevo",
+        data={
+            "ear_tag": "C-002",
+            "name": "Corregido",
+            "sex": "Macho",
+            "breed": "",
+            "birth_date": "",
+            "entry_date": "",
+            "lot": "",
+            "status": "Activo",
+            "notes": "",
+            "idempotency_key": invalid_key,
+        },
+    )
+    assert corrected.status_code == 302
+    assert len(_backup(client)["animales"]) == 2
+
+    weight_key = "offline-weight-replay-001"
+    weight_data = {
+        "date": today_iso(),
+        "kg": "412,5",
+        "operator": "Ana",
+        "notes": "Báscula del corral",
+        "photo": (io.BytesIO(PNG_BYTES), "foto.png"),
+        "idempotency_key": weight_key,
+    }
+    weight_first = client.post(
+        f"/animales/{animal_id}/pesar",
+        data=weight_data,
+        content_type="multipart/form-data",
+    )
+    assert weight_first.status_code == 302
+    weight_location = weight_first.headers["Location"]
+    assert "ok=peso_creado" in weight_location
+    assert "pesado=" in weight_location
+    backup = _backup(client)
+    assert len(backup["pesajes"]) == 1
+    assert backup["pesajes"][0]["kg"] == 412.5
+    assert backup["pesajes"][0]["photo_url"]
+
+    # Reintento con la misma clave (aunque cambie el cuerpo) devuelve el mismo
+    # resultado y no crea otro pesaje ni otra foto.
+    weight_replay = client.post(
+        f"/animales/{animal_id}/pesar",
+        data={
+            "date": today_iso(),
+            "kg": "999",
+            "operator": "Otra",
+            "notes": "No debe guardarse",
+            "idempotency_key": weight_key,
+        },
+    )
+    assert weight_replay.status_code == 302
+    assert weight_replay.headers["Location"] == weight_location
+    backup = _backup(client)
+    assert len(backup["pesajes"]) == 1
+    assert backup["pesajes"][0]["kg"] == 412.5
+    assert backup["pesajes"][0]["operator"] == "Ana"
+
+    vaccination_key = "offline-vaccination-replay-001"
+    vaccination_data = {
+        "date": today_iso(),
+        "operator": "Ana",
+        "notes": "",
+        "vaccine_product": "Fiebre aftosa",
+        "vaccine_dose": "2",
+        "vaccine_lot": "L-1",
+        "vaccine_next_due": "",
+        "idempotency_key": vaccination_key,
+    }
+    vac_first = client.post(
+        f"/animales/{animal_id}/vacunar", data=vaccination_data
+    )
+    assert vac_first.status_code == 302
+    vac_location = vac_first.headers["Location"]
+    assert "ok=vacunacion_creada" in vac_location
+    backup = _backup(client)
+    assert len(backup["vacunaciones"]) == 1
+    movements_after_first = [
+        m
+        for m in backup["insumos_movimientos"]
+        if m["source_type"] == "vacunacion"
+    ]
+
+    vac_replay = client.post(
+        f"/animales/{animal_id}/vacunar", data=vaccination_data
+    )
+    assert vac_replay.status_code == 302
+    assert vac_replay.headers["Location"] == vac_location
+    backup = _backup(client)
+    assert len(backup["vacunaciones"]) == 1
+    assert len(backup["vacunaciones"][0:1]) == 1
+    movements_after_replay = [
+        m
+        for m in backup["insumos_movimientos"]
+        if m["source_type"] == "vacunacion"
+    ]
+    assert len(movements_after_replay) == len(movements_after_first)
+
+
+def test_offline_assets_prefetch_manifest_and_hooks(client, add_animal):
+    animal_id = animal_id_from(add_animal("A-001", name="Lucero"))
+
+    script = client.get("/js/offline.js")
+    assert script.status_code == 200
+    script_text = body(script)
+    assert "ManantialOffline" in script_text
+    assert "indexedDB" in script_text
+
+    sw = client.get("/sw.js")
+    assert sw.status_code == 200
+    sw_text = body(sw)
+    assert "OFFLINE_PREFETCH" in sw_text
+    assert "/offline/" in sw_text and "/medios/" in sw_text
+
+    prefetch = client.get("/offline/prefetch.json")
+    assert prefetch.status_code == 200
+    urls = prefetch.get_json()["urls"]
+    assert "/animales" in urls
+    assert "/animales?estado=Activo" in urls
+    assert f"/animales/{animal_id}/pesar" in urls
+    assert f"/animales/{animal_id}/vacunar" in urls
+
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    dashboard_html = body(dashboard)
+    assert "/js/offline.js" in dashboard_html
+    assert "data-offline-status" in dashboard_html
+    assert "data-offline-sync" in dashboard_html
+    assert "worker-src 'self'" in dashboard.headers["Content-Security-Policy"]
+
+    weight_page = body(client.get(f"/animales/{animal_id}/pesar"))
+    assert 'data-offline-form' in weight_page
+    assert 'data-offline-kind="weight_new"' in weight_page
+    assert 'data-offline-success' in weight_page
+
+    vaccination_page = body(client.get(f"/animales/{animal_id}/vacunar"))
+    assert 'data-offline-form' in vaccination_page
+    assert 'data-offline-kind="vaccination_new"' in vaccination_page
+    assert 'data-offline-success' in vaccination_page
+
+    animal_form = body(client.get("/animales/nuevo"))
+    assert 'data-offline-kind="animal_new"' in animal_form

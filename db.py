@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DB_INTEGRITY_ERRORS: tuple[type[Exception], ...] = (sqlite3.IntegrityError,)
@@ -195,6 +196,18 @@ CREATE INDEX IF NOT EXISTS idx_supply_movements_supply_date
 CREATE UNIQUE INDEX IF NOT EXISTS idx_supply_movements_vaccination
     ON supply_movements (source_type, source_id)
     WHERE source_type = 'vacunacion';
+
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    key TEXT PRIMARY KEY,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_idempotency_keys_created
+    ON idempotency_keys (created_at);
 """
 
 
@@ -375,6 +388,13 @@ def init_db() -> None:
         _ensure_animal_entry_date_column(connection)
         _ensure_vaccination_weight_id_column(connection)
         _ensure_supply_formula_columns(connection)
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(days=30)
+        ).isoformat(timespec="seconds")
+        connection.execute(
+            "DELETE FROM idempotency_keys WHERE created_at < ?", (cutoff,)
+        )
+        connection.commit()
     finally:
         connection.close()
 
