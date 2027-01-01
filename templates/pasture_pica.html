@@ -17,7 +17,7 @@
 
 {% include "_pasture_tabs.html" %}
 
-<section class="card">
+<section class="card pasture-card">
   <form class="filter-bar" method="get" action="{{ url_for('pasture.pica_list') }}">
     <div class="field">
       <label for="pica-month">Mes</label>
@@ -89,7 +89,7 @@
 </section>
 
 {% if pending %}
-<section class="card" aria-labelledby="titulo-pendientes">
+<section class="card pasture-card" aria-labelledby="titulo-pendientes">
   <div class="card-head">
     <div>
       <p class="eyebrow">Sin base de kg</p>

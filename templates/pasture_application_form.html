@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 
-{% block title %}{{ 'Editar aplicación' if mode == 'edit' else 'Nueva aplicación' }} · Pastos{% endblock %}
+{% block title %}{{ 'Editar fertilización' if mode == 'edit' else 'Nueva fertilización' }} · Pastos{% endblock %}
 
 {% macro line_fields(line, idx, catalog, errors) %}
 {% set selected_supply = line.get('supply_id', '') %}
@@ -84,16 +84,16 @@
   {% if mode == 'edit' and application %}
   <a href="{{ url_for('pasture.lot_detail', lot_id=application.lot_id) }}">{{ icon('arrow-left', 16) }} Lote</a>
   {% else %}
-  <a href="{{ url_for('pasture.applications_list') }}">{{ icon('arrow-left', 16) }} Aplicaciones</a>
+  <a href="{{ url_for('pasture.applications_list') }}">{{ icon('arrow-left', 16) }} Fertilizaciones</a>
   {% endif %}
   <span aria-hidden="true">/</span>
-  <span>{{ 'Editar aplicación' if mode == 'edit' else 'Nueva aplicación' }}</span>
+  <span>{{ 'Editar fertilización' if mode == 'edit' else 'Nueva fertilización' }}</span>
 </div>
 
 <section class="page-head page-head--compact">
   <div>
     <p class="eyebrow">Insumos aplicados al pasto</p>
-    <h1>{{ 'Editar aplicación' if mode == 'edit' else 'Nueva aplicación' }}</h1>
+    <h1>{{ 'Editar fertilización' if mode == 'edit' else 'Nueva fertilización' }}</h1>
     <p class="lede">Las cantidades se convierten a la unidad base del insumo (kg, g, L, ml) y descuentan stock. El costo queda congelado con el promedio del momento.</p>
   </div>
 </section>
@@ -135,7 +135,7 @@
   </div>
   <div class="pasture-lines__footer">
     <button class="btn btn--soft btn--small" type="button" data-add-line>{{ icon('plus', 16) }} Agregar insumo</button>
-    <p class="field-help">Puedes registrar varias líneas en una misma aplicación.</p>
+    <p class="field-help">Puedes registrar varias líneas en una misma fertilización.</p>
   </div>
 
   <div class="field">
@@ -147,7 +147,7 @@
     <input id="app-allow-negative" type="checkbox" name="allow_negative" value="1"{% if form.allow_negative %} checked{% endif %}>
     <span>Confirmo que quiero continuar aunque el stock quede negativo</span>
   </label>
-  <p class="field-help">Si la aplicación supera el stock disponible, el sistema lo avisará y solo guardará si marcas esta casilla.</p>
+  <p class="field-help">Si la fertilización supera el stock disponible, el sistema lo avisará y solo guardará si marcas esta casilla.</p>
 
   <div class="field">
     <label for="app-correction-reason">Motivo de corrección <span class="field-optional">opcional, obligatorio en periodo cerrado</span></label>
@@ -157,7 +157,7 @@
   </div>
 
   <div class="form-actions">
-    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar aplicación' }}</button>
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar fertilización' }}</button>
     <a class="btn btn--ghost" href="{{ url_for('pasture.lot_detail', lot_id=application.lot_id) if mode == 'edit' and application else url_for('pasture.applications_list') }}">Cancelar</a>
   </div>
 </form>

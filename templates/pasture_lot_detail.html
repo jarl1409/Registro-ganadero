@@ -18,7 +18,7 @@
   </div>
   <div class="page-head__actions">
     <a class="btn btn--primary" href="{{ url_for('pasture.cut_new', lot=lot.id) }}">{{ icon('plus', 18) }} Corte</a>
-    <a class="btn btn--ghost" href="{{ url_for('pasture.application_new', lot=lot.id) }}">{{ icon('plus', 18) }} Aplicación</a>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.application_new', lot=lot.id) }}">{{ icon('plus', 18) }} Fertilización</a>
     <a class="btn btn--ghost" href="{{ url_for('pasture.lot_edit', lot_id=lot.id) }}">{{ icon('pencil', 18) }} Editar</a>
   </div>
 </section>
@@ -34,7 +34,7 @@
   <article class="stat-card">
     <div class="stat-card__top"><span class="stat-card__label">Insumos ciclo abierto</span><span class="stat-card__icon stat-card__icon--rust">{{ icon('tag', 20) }}</span></div>
     <p class="stat-card__value">{{ open_summary.cost|num(2) }}</p>
-    <p class="stat-card__foot">{{ open_summary.applications }} aplicación(es) desde el último corte</p>
+    <p class="stat-card__foot">{{ open_summary.applications }} fertilización(es) desde el último corte</p>
   </article>
   <article class="stat-card">
     <div class="stat-card__top"><span class="stat-card__label">Área</span><span class="stat-card__icon stat-card__icon--lagoon">{{ icon('list', 20) }}</span></div>
@@ -43,7 +43,7 @@
   </article>
 </section>
 
-<section class="card" aria-labelledby="titulo-ciclos">
+<section class="card pasture-card" aria-labelledby="titulo-ciclos">
   <div class="card-head">
     <div><p class="eyebrow">Rendimiento y costo</p><h2 id="titulo-ciclos">Ciclos de corte</h2></div>
     <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.report_cycle', lote=lot.id) }}">Ver reporte</a>
@@ -72,7 +72,7 @@
   {% endif %}
 </section>
 
-<section class="card" aria-labelledby="titulo-cortes">
+<section class="card pasture-card" aria-labelledby="titulo-cortes">
   <div class="card-head">
     <div><p class="eyebrow">Historial</p><h2 id="titulo-cortes">Cortes</h2></div>
   </div>
@@ -107,9 +107,9 @@
   {% endif %}
 </section>
 
-<section class="card" aria-labelledby="titulo-aplicaciones-lote">
+<section class="card pasture-card" aria-labelledby="titulo-fertilizaciones-lote">
   <div class="card-head">
-    <div><p class="eyebrow">Insumos aplicados</p><h2 id="titulo-aplicaciones-lote">Aplicaciones</h2></div>
+    <div><p class="eyebrow">Insumos aplicados</p><h2 id="titulo-fertilizaciones-lote">Fertilizaciones</h2></div>
     <a class="btn btn--small btn--primary" href="{{ url_for('pasture.application_new', lot=lot.id) }}">{{ icon('plus', 16) }} Nueva</a>
   </div>
   {% if applications %}
@@ -131,9 +131,9 @@
           <td class="record-table__actions">
             {% if app.status == 'active' %}
             <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.application_edit', application_id=app.id) }}">Editar</a>
-            <form class="inline-action" method="post" action="{{ url_for('pasture.application_reverse', application_id=app.id) }}" data-confirm="¿Revertir esta aplicación? Se restaurará el stock con un movimiento de reverso.">
+            <form class="inline-action" method="post" action="{{ url_for('pasture.application_reverse', application_id=app.id) }}" data-confirm="¿Revertir esta fertilización? Se restaurará el stock con un movimiento de reverso.">
               <input type="hidden" name="operator" value="" data-operator-autofill>
-              <input type="text" name="correction_reason" placeholder="Motivo" required maxlength="300" aria-label="Motivo para revertir la aplicación">
+              <input type="text" name="correction_reason" placeholder="Motivo" required maxlength="300" aria-label="Motivo para revertir la fertilización">
               <button class="btn btn--small btn--danger" type="submit">Revertir</button>
             </form>
             {% endif %}
@@ -144,12 +144,12 @@
     </table>
   </div>
   {% else %}
-  <div class="empty empty--compact"><h3>Sin aplicaciones registradas</h3></div>
+  <div class="empty empty--compact"><h3>Sin fertilizaciones registradas</h3></div>
   {% endif %}
 </section>
 
 {% if pica_allocs %}
-<section class="card">
+<section class="card pasture-card">
   <div class="card-head"><div><p class="eyebrow">Prorrateo mensual</p><h2>Pica pasto asignado al lote</h2></div></div>
   <div class="table-wrap"><table class="record-table"><thead><tr><th>Periodo</th><th class="record-table__number">Kg base</th><th class="record-table__number">Monto asignado</th></tr></thead><tbody>
     {% for a in pica_allocs %}<tr><td>{{ a.period }}</td><td class="record-table__number">{{ a.kg|num(1) }}</td><td class="record-table__number">{{ a.amount|num(2) }}</td></tr>{% endfor %}
@@ -158,7 +158,7 @@
 {% endif %}
 
 {% if area_history %}
-<section class="card">
+<section class="card pasture-card">
   <div class="card-head"><div><p class="eyebrow">Historial</p><h2>Cambios de área</h2></div></div>
   <div class="table-wrap"><table class="record-table"><thead><tr><th>Fecha</th><th class="record-table__number">Anterior m²</th><th class="record-table__number">Nuevo m²</th><th>Operador</th><th>Motivo</th></tr></thead><tbody>
     {% for h in area_history %}<tr><td>{{ h.changed_at[:10]|fecha }}</td><td class="record-table__number">{{ h.previous_area_m2|num(2) }}</td><td class="record-table__number">{{ h.new_area_m2|num(2) }}</td><td>{{ h.actor }}</td><td>{{ h.reason or '—' }}</td></tr>{% endfor %}

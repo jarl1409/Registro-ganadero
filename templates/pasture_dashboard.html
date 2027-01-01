@@ -8,7 +8,7 @@
   <div>
     <p class="eyebrow">Costos de producción · {{ month_label }}</p>
     <h1>Pastos</h1>
-    <p class="lede">Lotes, ciclos de corte, aplicaciones de insumos, pica pasto y costo real por kilo.</p>
+    <p class="lede">Lotes, ciclos de corte, fertilizaciones de insumos, pica pasto y costo real por kilo.</p>
   </div>
   <div class="page-head__actions">
     <a class="btn btn--ghost" href="{{ url_for('pasture.report_monthly') }}">{{ icon('list', 18) }} Reporte mensual</a>
@@ -49,12 +49,12 @@
       <span class="stat-card__icon stat-card__icon--rust">{{ icon('tag', 20) }}</span>
     </div>
     <p class="stat-card__value">{{ total_open_cost|num(2) }}</p>
-    <p class="stat-card__foot">Aplicaciones desde el último corte</p>
+    <p class="stat-card__foot">Fertilizaciones desde el último corte</p>
   </article>
 </section>
 
 {% if upcoming %}
-<section class="card" aria-labelledby="titulo-proximos">
+<section class="card pasture-card" aria-labelledby="titulo-proximos">
   <div class="card-head">
     <div>
       <p class="eyebrow">Programación</p>
@@ -81,7 +81,7 @@
 </section>
 {% endif %}
 
-<section class="card" id="lotes" aria-labelledby="titulo-lotes">
+<section class="card pasture-card" id="lotes" aria-labelledby="titulo-lotes">
   <div class="card-head">
     <div>
       <p class="eyebrow">Lotes</p>
@@ -117,7 +117,7 @@
             <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.lot_detail', lot_id=lot.id) }}">{{ 'Reactivar' if not lot.active else 'Ver' }}</a>
             {% if lot.active %}
             <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.cut_new', lot=lot.id) }}">Corte</a>
-            <a class="btn btn--small btn--soft" href="{{ url_for('pasture.application_new', lot=lot.id) }}">Aplicar</a>
+            <a class="btn btn--small btn--soft" href="{{ url_for('pasture.application_new', lot=lot.id) }}">Fertilizar</a>
             {% endif %}
           </td>
         </tr>

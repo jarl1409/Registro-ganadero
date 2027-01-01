@@ -6306,6 +6306,29 @@ form.is-offline-queued {
   white-space: nowrap;
 }
 
+.pasture-card {
+  padding: 22px 24px;
+}
+
+.pasture-card > .card-head {
+  margin-bottom: 16px;
+}
+
+.pasture-card > .filter-bar {
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.pasture-card .record-table th,
+.pasture-card .record-table td {
+  padding: 11px 10px;
+}
+
+.pasture-card .empty--compact {
+  padding: 28px 16px;
+}
+
 .pasture-upcoming-card {
   margin-bottom: 18px;
 }
@@ -6321,6 +6344,9 @@ form.is-offline-queued {
 }
 
 @media (max-width: 620px) {
+  .pasture-card {
+    padding: 16px;
+  }
   .pasture-line__grid {
     grid-template-columns: minmax(0, 1fr);
   }

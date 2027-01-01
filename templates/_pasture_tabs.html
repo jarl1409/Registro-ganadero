@@ -3,7 +3,7 @@
   <a class="filter-tab{% if tab == 'resumen' %} is-active{% endif %}" href="{{ url_for('pasture.dashboard') }}">Resumen</a>
   <a class="filter-tab{% if tab == 'lotes' %} is-active{% endif %}" href="{{ url_for('pasture.dashboard') }}#lotes">Lotes</a>
   <a class="filter-tab{% if tab == 'cortes' %} is-active{% endif %}" href="{{ url_for('pasture.cuts_list') }}">Cortes y ciclos</a>
-  <a class="filter-tab{% if tab == 'aplicaciones' %} is-active{% endif %}" href="{{ url_for('pasture.applications_list') }}">Aplicaciones</a>
+  <a class="filter-tab{% if tab == 'aplicaciones' %} is-active{% endif %}" href="{{ url_for('pasture.applications_list') }}">Fertilizaciones</a>
   <a class="filter-tab{% if tab == 'pica' %} is-active{% endif %}" href="{{ url_for('pasture.pica_list') }}">Pica pasto</a>
   <a class="filter-tab{% if tab == 'reportes' %} is-active{% endif %}" href="{{ url_for('pasture.report_monthly') }}">Reportes</a>
 </div>

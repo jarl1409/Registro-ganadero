@@ -60,9 +60,9 @@ NOTICES_OK = {
     "corte_creado": "Corte registrado y ciclo actualizado.",
     "corte_actualizado": "Corte actualizado.",
     "corte_eliminado": "Corte eliminado.",
-    "aplicacion_creada": "Aplicación registrada y stock descontado.",
-    "aplicacion_actualizada": "Aplicación actualizada y stock recalculado.",
-    "aplicacion_revertida": "Aplicación revertida y stock restaurado.",
+    "aplicacion_creada": "Fertilización registrada y stock descontado.",
+    "aplicacion_actualizada": "Fertilización actualizada y stock recalculado.",
+    "aplicacion_revertida": "Fertilización revertida y stock restaurado.",
     "pica_creado": "Gasto de pica pasto registrado.",
     "pica_actualizado": "Gasto de pica pasto actualizado.",
     "pica_eliminado": "Gasto de pica pasto eliminado.",
@@ -87,7 +87,7 @@ NOTICES_ERROR.update(
         "pica_compra_protegida": "Este gasto de pica proviene de una compra: edítalo o elimínalo desde la factura.",
         "pica_periodo_sin_kg": "El periodo elegido no tiene kg cortados; elige un mes con producción para prorratear.",
         "pica_sin_pendientes": "No hay gastos pendientes anteriores a ese periodo para distribuir.",
-        "aplicacion_revertida": "La aplicación ya está revertida o no admite esa acción.",
+        "aplicacion_revertida": "La fertilización ya está revertida o no admite esa acción.",
         "motivo_requerido": "Indica un motivo para eliminar, revertir o corregir este registro.",
     }
 )

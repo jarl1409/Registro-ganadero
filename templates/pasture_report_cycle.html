@@ -18,7 +18,7 @@
 
 {% include "_pasture_tabs.html" %}
 
-<section class="card no-print">
+<section class="card pasture-card no-print">
   <form class="filter-bar" method="get" action="{{ url_for('pasture.report_cycle') }}">
     <div class="field">
       <label for="cycle-lot">Lote</label>
@@ -54,7 +54,7 @@
 </section>
 
 {% if cycles %}
-<section class="card chart-card no-print">
+<section class="card pasture-card chart-card no-print">
   <div class="card-head">
     <div>
       <p class="eyebrow">Gráfica</p>
@@ -69,7 +69,7 @@
 </section>
 {% endif %}
 
-<section class="card">
+<section class="card pasture-card">
   {% if cycles %}
   <div class="table-wrap">
     <table class="record-table">

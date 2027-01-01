@@ -112,7 +112,7 @@ def _apply(client, lot_id, date_iso, lines, **extra):
         form.add("line_override_reason", line.get("reason", ""))
     for key, value in extra.items():
         form[key] = value
-    return client.post("/pastos/aplicaciones/nueva", data=form)
+    return client.post("/pastos/fertilizaciones/nueva", data=form)
 
 
 def _cut(client, lot_id, date_iso, kg, **extra):
@@ -240,10 +240,10 @@ def test_stock_application_confirmation_manual_cost_and_reversal(client):
     assert move["quantity"] == -20.0 and move["supply_id"] == supply_id
 
     # Reverso: exige motivo, restaura stock con ajuste y queda auditado.
-    no_reason = client.post(f"/pastos/aplicaciones/{app_row['id']}/reversar", data={})
+    no_reason = client.post(f"/pastos/fertilizaciones/{app_row['id']}/reversar", data={})
     assert no_reason.status_code == 302 and "error=motivo_requerido" in no_reason.headers["Location"]
     reversed_resp = client.post(
-        f"/pastos/aplicaciones/{app_row['id']}/reversar",
+        f"/pastos/fertilizaciones/{app_row['id']}/reversar",
         data={"correction_reason": "Error de digitación", "operator": "Tester"},
     )
     assert reversed_resp.status_code == 302
@@ -497,9 +497,9 @@ def test_pasture_pages_and_edit_forms_render(client):
         "/pastos/cortes",
         f"/pastos/cortes/nuevo?lot={lot_id}",
         f"/pastos/cortes/{cut_id}/editar",
-        "/pastos/aplicaciones",
-        f"/pastos/aplicaciones/nueva?lot={lot_id}",
-        f"/pastos/aplicaciones/{app_id}/editar",
+        "/pastos/fertilizaciones",
+        f"/pastos/fertilizaciones/nueva?lot={lot_id}",
+        f"/pastos/fertilizaciones/{app_id}/editar",
         f"/pastos/pica?month={dates['month']}",
         "/pastos/pica/nueva",
         f"/pastos/pica/{pica_id}/editar",
@@ -512,3 +512,12 @@ def test_pasture_pages_and_edit_forms_render(client):
     for url in urls:
         response = client.get(url)
         assert response.status_code == 200, f"{url} -> {response.status_code}"
+
+
+def test_pasture_legacy_application_urls_redirect(client):
+    legacy = client.get("/pastos/aplicaciones?x=1")
+    assert legacy.status_code == 301
+    assert legacy.headers["Location"].endswith("/pastos/fertilizaciones?x=1")
+    new = client.get("/pastos/aplicaciones/nueva")
+    assert new.status_code == 308
+    assert new.headers["Location"].endswith("/pastos/fertilizaciones/nueva")

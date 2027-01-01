@@ -1,23 +1,23 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 
-{% block title %}Aplicaciones · Pastos{% endblock %}
+{% block title %}Fertilizaciones · Pastos{% endblock %}
 
 {% block content %}
 <section class="page-head">
   <div>
     <p class="eyebrow">Costos de producción</p>
-    <h1>Aplicaciones de insumos</h1>
-    <p class="lede">Fertilizantes y otros insumos aplicados por lote. Cada aplicación descuenta stock y entra al costo del ciclo que cierra con el próximo corte.</p>
+    <h1>Fertilizaciones</h1>
+    <p class="lede">Fertilizantes y otros insumos aplicados por lote. Cada fertilización descuenta stock y entra al costo del ciclo que cierra con el próximo corte.</p>
   </div>
   <div class="page-head__actions">
-    <a class="btn btn--primary" href="{{ url_for('pasture.application_new') }}">{{ icon('plus', 18) }} Nueva aplicación</a>
+    <a class="btn btn--primary" href="{{ url_for('pasture.application_new') }}">{{ icon('plus', 18) }} Nueva fertilización</a>
   </div>
 </section>
 
 {% include "_pasture_tabs.html" %}
 
-<section class="card">
+<section class="card pasture-card">
   {% if applications %}
   <div class="table-wrap">
     <table class="record-table">
@@ -48,8 +48,8 @@
   </div>
   {% else %}
   <div class="empty empty--compact">
-    <h3>Sin aplicaciones registradas</h3>
-    <p>Registra la primera aplicación de insumos desde el botón superior.</p>
+    <h3>Sin fertilizaciones registradas</h3>
+    <p>Registra la primera fertilización de insumos desde el botón superior.</p>
   </div>
   {% endif %}
 </section>

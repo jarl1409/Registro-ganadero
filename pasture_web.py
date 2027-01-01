@@ -767,6 +767,11 @@ def _parse_application_header(conn, form):
 
 
 @bp.get("/pastos/aplicaciones")
+def applications_list_legacy():
+    return redirect(url_for("pasture.applications_list", **request.args), code=301)
+
+
+@bp.get("/pastos/fertilizaciones")
 def applications_list():
     conn = _db()
     rows = db.fetch_all(
@@ -787,6 +792,11 @@ def applications_list():
 
 
 @bp.route("/pastos/aplicaciones/nueva", methods=["GET", "POST"])
+def application_new_legacy():
+    return redirect(url_for("pasture.application_new", **request.args), code=308)
+
+
+@bp.route("/pastos/fertilizaciones/nueva", methods=["GET", "POST"])
 def application_new():
     conn = _db()
     if request.method == "GET":
@@ -802,7 +812,7 @@ def application_new():
         conflicts = _application_stock_conflicts(conn, lines)
         if conflicts:
             errors["_form"] = (
-                "La aplicación supera el stock actual de: " +
+                "La fertilización supera el stock actual de: " +
                 ", ".join(f"{name} (quedaría {domain.format_quantity(qty)})" for name, qty in conflicts) +
                 ". Marca la casilla para confirmar stock negativo."
             )
@@ -843,7 +853,7 @@ def application_new():
                 (
                     line["supply_id"], header["date"], -line["base_quantity"],
                     line["unit_cost"], line["total_cost"], item_id,
-                    f"Pasto · {line['supply_name']} · aplicación #{app_id}"[:500],
+                    f"Pasto · {line['supply_name']} · fertilización #{app_id}"[:500],
                     timestamp, timestamp,
                 ),
             )
@@ -853,6 +863,11 @@ def application_new():
 
 
 @bp.route("/pastos/aplicaciones/<int:application_id>/editar", methods=["GET", "POST"])
+def application_edit_legacy(application_id: int):
+    return redirect(url_for("pasture.application_edit", application_id=application_id, **request.args), code=308)
+
+
+@bp.route("/pastos/fertilizaciones/<int:application_id>/editar", methods=["GET", "POST"])
 def application_edit(application_id: int):
     conn = _db()
     application = db.fetch_one(conn, "SELECT * FROM pasture_applications WHERE id = ?", (application_id,))
@@ -905,7 +920,7 @@ def application_edit(application_id: int):
         conflicts = _application_stock_conflicts(conn, lines, existing_items=items)
         if conflicts:
             errors["_form"] = (
-                "La edición supera el stock actual de: " +
+                "La edición de la fertilización supera el stock actual de: " +
                 ", ".join(f"{name} (quedaría {domain.format_quantity(qty)})" for name, qty in conflicts) +
                 ". Marca la casilla para confirmar stock negativo."
             )
@@ -954,7 +969,7 @@ def application_edit(application_id: int):
                 (
                     line["supply_id"], header["date"], -line["base_quantity"],
                     line["unit_cost"], line["total_cost"], item_id,
-                    f"Pasto · {line['supply_name']} · aplicación #{application_id}"[:500],
+                    f"Pasto · {line['supply_name']} · fertilización #{application_id}"[:500],
                     timestamp, timestamp,
                 ),
             )
@@ -967,6 +982,11 @@ def application_edit(application_id: int):
 
 
 @bp.post("/pastos/aplicaciones/<int:application_id>/reversar")
+def application_reverse_legacy(application_id: int):
+    return redirect(url_for("pasture.application_reverse", application_id=application_id, **request.args), code=308)
+
+
+@bp.post("/pastos/fertilizaciones/<int:application_id>/reversar")
 def application_reverse(application_id: int):
     conn = _db()
     application = db.fetch_one(conn, "SELECT * FROM pasture_applications WHERE id = ?", (application_id,))
@@ -1001,7 +1021,7 @@ def application_reverse(application_id: int):
                 (
                     item["supply_id"], application["date"], item["base_quantity"],
                     item["unit_cost"], item["total_cost"], item["id"],
-                    f"Reverso aplicación #{application_id}"[:500], timestamp, timestamp,
+                    f"Reverso fertilización #{application_id}"[:500], timestamp, timestamp,
                 ),
             )
         pasture.audit(conn, "pasture_application", application_id, "reverse", actor, reason,
