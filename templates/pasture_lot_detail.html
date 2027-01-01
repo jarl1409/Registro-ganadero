@@ -32,8 +32,8 @@
     <p class="stat-card__foot">{% if latest_cut %}{{ (latest_cut.kg_green * latest_cut.conversion_factor)|num(1) }} kg · próximo: {{ latest_cut.next_cut_date|fecha if latest_cut.next_cut_date else 'sin programar' }}{% else %}Sin cortes registrados{% endif %}</p>
   </article>
   <article class="stat-card">
-    <div class="stat-card__top"><span class="stat-card__label">Insumos ciclo abierto</span><span class="stat-card__icon stat-card__icon--rust">{{ icon('tag', 20) }}</span></div>
-    <p class="stat-card__value">{{ open_summary.cost|num(2) }}</p>
+    <div class="stat-card__top"><span class="stat-card__label">Costo fertilizantes ciclo abierto</span><span class="stat-card__icon stat-card__icon--rust">{{ icon('tag', 20) }}</span></div>
+    <p class="stat-card__value">$ {{ open_summary.cost|num(2) }}</p>
     <p class="stat-card__foot">{{ open_summary.applications }} fertilización(es) desde el último corte</p>
   </article>
   <article class="stat-card">
@@ -41,6 +41,59 @@
     <p class="stat-card__value">{{ (lot.area_m2 / 10000)|num(2) }} <small class="stat-card__unit">ha</small></p>
     <p class="stat-card__foot">{{ lot.area_m2|num(2) }} m²</p>
   </article>
+</section>
+
+<section class="card pasture-card" aria-labelledby="titulo-costo-fertilizantes">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Costo del ciclo abierto</p>
+      <h2 id="titulo-costo-fertilizantes">Fertilizantes aplicados</h2>
+      <p class="card-sub">Cada línea muestra cantidad × costo unitario = total en pesos. Se suman las fertilizaciones activas desde el último corte.</p>
+    </div>
+    <span class="chip chip--neutral">Total: $ {{ open_summary.cost|num(2) }}</span>
+  </div>
+  {% if open_items %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead>
+        <tr><th>Fecha</th><th>Insumo</th><th>Fertilización</th><th class="record-table__number">Cantidad</th><th class="record-table__number">Costo unitario ($)</th><th class="record-table__number">Total ($)</th></tr>
+      </thead>
+      <tbody>
+        {% for item in open_items %}
+        <tr>
+          <td>{{ item.application_date|fecha }}</td>
+          <td>{{ item.supply_name }}</td>
+          <td>
+            <a href="{{ url_for('pasture.application_edit', application_id=item.application_id) }}">#{{ item.application_id }}</a>
+            <div class="cell-sub">{{ 'Costo manual' if item.cost_source == 'manual' else 'Costo promedio' }}</div>
+          </td>
+          <td class="record-table__number">{{ item.base_quantity|num(2) }} {{ item.supply_unit }}</td>
+          <td class="record-table__number">{{ item.unit_cost|num(2) }}</td>
+          <td class="record-table__number">{{ item.total_cost|num(2) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colspan="5"><strong>Total fertilizantes ciclo abierto</strong></td>
+          <td class="record-table__number"><strong>{{ open_summary.cost|num(2) }}</strong></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact">
+    <h3>Sin fertilizantes en el ciclo abierto</h3>
+    <p>Registra una fertilización para ver aquí su cantidad y su costo en pesos.</p>
+  </div>
+  {% endif %}
+  <p class="field-help">
+    {% if latest_cut and latest_cut.next_cut_date %}
+    Al registrar el próximo corte ({{ latest_cut.next_cut_date|fecha }}), este costo pasa al ciclo y al costo por kilo del lote.
+    {% else %}
+    Sin próximo corte programado: este costo pasa al ciclo cuando registres el próximo corte del lote.
+    {% endif %}
+  </p>
 </section>
 
 <section class="card pasture-card" aria-labelledby="titulo-ciclos">

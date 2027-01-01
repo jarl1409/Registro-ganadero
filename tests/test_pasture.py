@@ -521,3 +521,29 @@ def test_pasture_legacy_application_urls_redirect(client):
     new = client.get("/pastos/aplicaciones/nueva")
     assert new.status_code == 308
     assert new.headers["Location"].endswith("/pastos/fertilizaciones/nueva")
+
+
+def test_lot_mobile_cards_and_fertilizer_cost_breakdown(client):
+    dates = _prev_dates()
+    lot_id = _create_lot(client, "Potrero Desglose", "1000")
+    supply_id = _create_supply(
+        client, "Fertilizante Desglose", initial_quantity="10", initial_unit_cost="2500", initial_date=dates["d1"]
+    )
+    cut_resp = _cut(client, lot_id, dates["d5"], 100, next_cut_date=dates["d20"])
+    assert cut_resp.status_code == 302
+    app_resp = _apply(client, lot_id, dates["d10"], [{"supply_id": supply_id, "quantity": 2}])
+    assert app_resp.status_code == 302
+
+    dashboard = client.get("/pastos").get_data(as_text=True)
+    assert "pasture-lot-cards" in dashboard
+    assert "pasture-lot-table-wrap" in dashboard
+    assert "pasture-lot-card__name" in dashboard
+    assert "Próximo corte" in dashboard
+
+    detail = client.get(f"/pastos/lotes/{lot_id}").get_data(as_text=True)
+    assert "Costo fertilizantes ciclo abierto" in detail
+    assert "Fertilizantes aplicados" in detail
+    assert "Fertilizante Desglose" in detail
+    assert "Costo unitario ($)" in detail
+    assert "$ 5.000,00" in detail or "5.000,00" in detail
+    assert "Al registrar el próximo corte" in detail

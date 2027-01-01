@@ -286,6 +286,22 @@ def lot_detail(lot_id: int):
         (lot_id,),
     )
     open_summary = pasture.open_cycle_summary(conn, lot)
+    open_clauses = ["a.lot_id = ?", "a.status = 'active'", "a.date <= ?"]
+    open_params: list = [lot_id, date.today().isoformat()]
+    if latest_cut:
+        open_clauses.append("a.date > ?")
+        open_params.append(latest_cut["date"])
+    open_items = db.fetch_all(
+        conn,
+        f"""SELECT i.*, s.name AS supply_name, s.unit AS supply_unit,
+                   a.date AS application_date, a.id AS application_id
+            FROM pasture_application_items i
+            JOIN pasture_applications a ON a.id = i.application_id
+            JOIN supplies s ON s.id = i.supply_id
+            WHERE {' AND '.join(open_clauses)}
+            ORDER BY a.date DESC, i.id ASC""",
+        tuple(open_params),
+    )
     return render_template(
         "pasture_lot_detail.html",
         active="pasture",
@@ -299,6 +315,7 @@ def lot_detail(lot_id: int):
         area_history=area_history,
         pica_allocs=pica_allocs,
         open_summary=open_summary,
+        open_items=open_items,
         latest_application=applications[0] if applications else None,
     )
 

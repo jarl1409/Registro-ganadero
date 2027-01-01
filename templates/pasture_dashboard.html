@@ -94,7 +94,7 @@
     </div>
   </div>
   {% if lots %}
-  <div class="table-wrap">
+  <div class="table-wrap pasture-lot-table-wrap">
     <table class="record-table">
       <thead>
         <tr>
@@ -125,6 +125,27 @@
       </tbody>
     </table>
   </div>
+  <ul class="pasture-lot-cards" aria-label="Lotes de pasto">
+    {% for lot in lots %}
+    <li class="pasture-lot-card">
+      <div class="pasture-lot-card__top">
+        <a class="pasture-lot-card__name" href="{{ url_for('pasture.lot_detail', lot_id=lot.id) }}">{{ lot.name }}</a>
+        {% if not lot.active %}<span class="chip chip--neutral">Archivado</span>{% endif %}
+      </div>
+      <p class="pasture-lot-card__next">
+        <span>Próximo corte</span>
+        <strong>{{ lot.next_cut_date|fecha if lot.next_cut_date else '—' }}</strong>
+      </p>
+      <div class="pasture-lot-card__actions">
+        <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.lot_detail', lot_id=lot.id) }}">{{ 'Reactivar' if not lot.active else 'Ver' }}</a>
+        {% if lot.active %}
+        <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.cut_new', lot=lot.id) }}">Corte</a>
+        <a class="btn btn--small btn--soft" href="{{ url_for('pasture.application_new', lot=lot.id) }}">Fertilizar</a>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
   {% else %}
   <div class="empty empty--compact">
     <h3>No hay lotes activos</h3>
