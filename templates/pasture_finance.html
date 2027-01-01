@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Finanzas del pasto · Pastos{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Costos de producción · {{ month_label }}</p>
+    <h1>Finanzas del pasto</h1>
+    <p class="lede">Egresos manuales (salidas, cercas y otros) y entradas físicas de producto. Las entradas de producto son cantidades, no dinero: se informan separadas de los montos.</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--ghost" href="{{ url_for('pasture.inflow_new') }}">{{ icon('plus', 18) }} Entrada de producto</a>
+    <a class="btn btn--primary" href="{{ url_for('pasture.finance_new') }}">{{ icon('plus', 18) }} Egreso manual</a>
+  </div>
+</section>
+
+{% include "_pasture_tabs.html" %}
+
+<section class="card">
+  <form class="filter-bar" method="get" action="{{ url_for('pasture.finance_list') }}">
+    <div class="field">
+      <label for="finance-month">Mes</label>
+      <input id="finance-month" name="month" type="month" value="{{ month }}">
+    </div>
+    <div class="filter-bar__actions">
+      <button class="btn btn--soft btn--small" type="submit">Ver mes</button>
+      <a class="btn btn--ghost btn--small" href="{{ url_for('pasture.finance_list') }}">Mes actual</a>
+    </div>
+    <p class="filter-bar__note">Cercas se registra como categoría de egreso o como compra con destino Cercas; no entra al costo por kg v1, pero sí al reporte mensual.</p>
+  </form>
+
+  <div class="pasture-summary-chips">
+    {% for category, label in [('salida','Salidas'),('cercas','Cercas'),('otro','Otros egresos')] %}
+    <span class="chip chip--neutral">{{ label }}: <strong>{{ totals.get(category, 0)|num(2) }}</strong></span>
+    {% endfor %}
+  </div>
+
+  <h2>Egresos manuales</h2>
+  {% if movements %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th class="record-table__number">Monto</th><th>Operador</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for m in movements %}
+        <tr>
+          <td>{{ m.date|fecha }}</td>
+          <td><span class="chip chip--neutral">{{ {'salida':'Salida','cercas':'Cercas','otro':'Otro'}.get(m.category, m.category) }}</span></td>
+          <td>{{ m.description }}{% if m.notes %}<div class="cell-sub">{{ m.notes }}</div>{% endif %}</td>
+          <td class="record-table__number">{{ m.amount|num(2) }}</td>
+          <td>{{ m.operator }}</td>
+          <td class="record-table__actions">
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.finance_edit', movement_id=m.id) }}">Editar</a>
+            <form class="inline-action" method="post" action="{{ url_for('pasture.finance_delete', movement_id=m.id) }}"
+                  data-confirm="¿Eliminar este egreso?">
+              <input type="hidden" name="operator" value="" data-operator-autofill>
+              <input type="text" name="correction_reason" placeholder="Motivo" required maxlength="300" aria-label="Motivo para eliminar">
+              <button class="btn btn--small btn--danger" type="submit">Eliminar</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Sin egresos manuales en {{ month }}</h3></div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Entradas de producto (físico)</h2>
+  <p class="field-help">Registra leche, carne u otro producto que ingrese. Son cantidades físicas, no ingresos monetarios.</p>
+  {% if inflows %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Fecha</th><th>Producto</th><th class="record-table__number">Cantidad</th><th>Unidad</th><th>Lote</th><th>Notas</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for i in inflows %}
+        <tr>
+          <td>{{ i.date|fecha }}</td>
+          <td>{{ i.product }}</td>
+          <td class="record-table__number">{{ i.quantity|num(2) }}</td>
+          <td>{{ i.unit }}</td>
+          <td>{{ i.lot_name or '—' }}</td>
+          <td>{{ i.notes or '—' }}</td>
+          <td class="record-table__actions">
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.inflow_edit', inflow_id=i.id) }}">Editar</a>
+            <form class="inline-action" method="post" action="{{ url_for('pasture.inflow_delete', inflow_id=i.id) }}"
+                  data-confirm="¿Eliminar esta entrada de producto?">
+              <input type="hidden" name="operator" value="" data-operator-autofill>
+              <input type="text" name="correction_reason" placeholder="Motivo" required maxlength="300" aria-label="Motivo para eliminar">
+              <button class="btn btn--small btn--danger" type="submit">Eliminar</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Sin entradas de producto en {{ month }}</h3></div>
+  {% endif %}
+</section>
+{% endblock %}

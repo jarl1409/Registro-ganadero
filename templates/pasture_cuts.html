@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Cortes y ciclos · Pastos{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Costos de producción</p>
+    <h1>Cortes y ciclos</h1>
+    <p class="lede">Un ciclo es el intervalo entre dos cortes del mismo lote. El costo por kilo suma insumos aplicados más pica pasto prorrateado.</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--primary" href="{{ url_for('pasture.cut_new') }}">{{ icon('plus', 18) }} Registrar corte</a>
+  </div>
+</section>
+
+{% include "_pasture_tabs.html" %}
+
+<section class="card">
+  <form class="filter-bar" method="get" action="{{ url_for('pasture.cuts_list') }}">
+    <div class="field">
+      <label for="cuts-lot">Lote</label>
+      <select id="cuts-lot" name="lote">
+        <option value="">Todos los lotes</option>
+        {% for lot in lots %}
+        <option value="{{ lot.id }}"{% if lot_id == lot.id %} selected{% endif %}>{{ lot.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="filter-bar__actions">
+      <button class="btn btn--soft btn--small" type="submit">Filtrar</button>
+      <a class="btn btn--ghost btn--small" href="{{ url_for('pasture.cuts_list') }}">Limpiar</a>
+    </div>
+  </form>
+
+  {% if cycles %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead>
+        <tr>
+          <th>Lote</th><th>Corte anterior</th><th>Corte actual</th>
+          <th class="record-table__number">Kg</th><th class="record-table__number">Kg/m²</th>
+          <th class="record-table__number">Insumos</th><th class="record-table__number">Pica</th>
+          <th class="record-table__number">Costo/kg</th><th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in cycles %}
+        <tr>
+          <td><a href="{{ url_for('pasture.lot_detail', lot_id=c.lot_id) }}"><strong>{{ c.lot_name }}</strong></a></td>
+          <td>{{ c.previous_cut_date|fecha if c.previous_cut_date else 'Inicio' }}</td>
+          <td>{{ c.cut_date|fecha }}</td>
+          <td class="record-table__number">{{ c.kg|num(1) }}</td>
+          <td class="record-table__number">{{ c.kg_per_m2|num(3) if c.kg_per_m2 is not none else '—' }}</td>
+          <td class="record-table__number">{{ c.input_cost|num(2) }}</td>
+          <td class="record-table__number">{{ c.pica_cost|num(2) }}</td>
+          <td class="record-table__number">{{ c.cost_per_kg|num(2) if c.cost_per_kg is not none else '—' }}</td>
+          <td class="record-table__actions">
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.cut_edit', cut_id=c.cut_id) }}">Editar</a>
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.report_cycle', lote=c.lot_id, ciclo=c.id) }}">Detalle</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact">
+    <h3>Sin cortes registrados</h3>
+    <p>Registra un corte para crear el primer ciclo del lote.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

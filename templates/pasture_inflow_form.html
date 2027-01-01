@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Editar entrada de producto' if mode == 'edit' else 'Nueva entrada de producto' }} · Pastos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('pasture.finance_list') }}">{{ icon('arrow-left', 16) }} Finanzas del pasto</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ 'Editar entrada' if mode == 'edit' else 'Nueva entrada' }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Producto físico</p>
+    <h1>{{ 'Editar entrada de producto' if mode == 'edit' else 'Nueva entrada de producto' }}</h1>
+    <p class="lede">Registra cantidades físicas que ingresan (leche, carne, etc.). No son ingresos de dinero y se reportan separadas de los montos.</p>
+  </div>
+</section>
+
+<form class="card form-card form-card--wide" method="post"
+      action="{{ url_for('pasture.inflow_edit', inflow_id=inflow.id) if mode == 'edit' and inflow else url_for('pasture.inflow_new') }}">
+  {% if errors %}
+  <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados.</div>
+  {% endif %}
+  <div class="form-grid">
+    <div class="field">
+      <label for="inflow-date">Fecha <span class="req" aria-hidden="true">*</span></label>
+      <input id="inflow-date" name="date" type="date" max="{{ today_iso }}" value="{{ form.date|fecha_iso }}" required
+             class="{% if errors.get('date') %}is-invalid{% endif %}">
+      {% if errors.get('date') %}<p class="field-error">{{ errors.date }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="inflow-product">Producto <span class="req" aria-hidden="true">*</span></label>
+      <input id="inflow-product" name="product" type="text" maxlength="120" value="{{ form.product }}" required
+             class="{% if errors.get('product') %}is-invalid{% endif %}">
+      {% if errors.get('product') %}<p class="field-error">{{ errors.product }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="form-grid">
+    <div class="field">
+      <label for="inflow-quantity">Cantidad <span class="req" aria-hidden="true">*</span></label>
+      <input id="inflow-quantity" name="quantity" type="number" inputmode="decimal" step="0.0001" min="0.0001"
+             value="{{ form.quantity }}" required class="{% if errors.get('quantity') %}is-invalid{% endif %}">
+      {% if errors.get('quantity') %}<p class="field-error">{{ errors.quantity }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="inflow-unit">Unidad</label>
+      <select id="inflow-unit" name="unit">
+        {% for value in units %}
+        <option value="{{ value }}"{% if form.unit == value %} selected{% endif %}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="inflow-lot">Lote <span class="field-optional">opcional</span></label>
+      <select id="inflow-lot" name="lot_id">
+        <option value="">Sin lote</option>
+        {% for lot in lots %}
+        <option value="{{ lot.id }}"{% if form.lot_id|string == lot.id|string %} selected{% endif %}>{{ lot.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="field">
+    <label for="inflow-notes">Notas <span class="field-optional">opcional</span></label>
+    <textarea id="inflow-notes" name="notes" rows="2" maxlength="500">{{ form.notes }}</textarea>
+  </div>
+  <div class="form-grid">
+    <div class="field">
+      <label for="inflow-operator">Operador</label>
+      <input id="inflow-operator" name="operator" type="text" maxlength="120" value="{{ form.operator }}" data-operator-autofill autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="inflow-reason">Motivo de corrección <span class="field-optional">opcional, obligatorio en periodo cerrado</span></label>
+      <input id="inflow-reason" name="correction_reason" type="text" maxlength="300" value="{{ form.correction_reason }}"
+             class="{% if errors.get('correction_reason') %}is-invalid{% endif %}">
+      {% if errors.get('correction_reason') %}<p class="field-error">{{ errors.correction_reason }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="form-actions">
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar entrada' }}</button>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.finance_list') }}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

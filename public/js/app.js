@@ -1945,19 +1945,52 @@
       updateLine(line);
     }
 
+    function defaultCostCenter(line) {
+      var parts = lineParts(line);
+      var category = "";
+      if (parts.isNew) {
+        var categorySelect = line.querySelector("[data-line-new-category]");
+        category = categorySelect ? categorySelect.value : "";
+      } else if (parts.supply) {
+        category = parts.supply.category || "";
+      }
+      return category === "Fertilizante" ? "pasto" : "general";
+    }
+
+    function applyDefaultCostCenter(line) {
+      var centerSelect = line.querySelector("[data-line-center]");
+      if (!centerSelect || centerSelect.dataset.centerTouched === "1") {
+        return;
+      }
+      centerSelect.value = defaultCostCenter(line);
+    }
+
     function bindLine(line) {
       var supplySelect = line.querySelector("[data-line-supply]");
       var presentationSelect = line.querySelector("[data-line-presentation]");
       var qtyInput = line.querySelector("[data-line-quantity]");
       var costInput = line.querySelector("[data-line-cost]");
       var unitSelect = line.querySelector("[data-line-new-unit]");
+      var newCategorySelect = line.querySelector("[data-line-new-category]");
+      var centerSelect = line.querySelector("[data-line-center]");
       var removeButton = line.querySelector("[data-remove-line]");
+      if (centerSelect) {
+        centerSelect.addEventListener("change", function () {
+          centerSelect.dataset.centerTouched = "1";
+        });
+      }
+      if (newCategorySelect) {
+        newCategorySelect.addEventListener("change", function () {
+          applyDefaultCostCenter(line);
+        });
+      }
       if (supplySelect) {
         supplySelect.addEventListener("change", function () {
           if (presentationSelect) {
             presentationSelect.dataset.populated = "";
           }
           syncLine(line, true);
+          applyDefaultCostCenter(line);
         });
       }
       if (presentationSelect) {
@@ -2022,6 +2055,7 @@
         container.appendChild(fragment);
         bindLine(line);
         syncLine(line, true);
+        applyDefaultCostCenter(line);
         var first = line.querySelector("[data-line-supply]");
         if (first) {
           first.focus();

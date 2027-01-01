@@ -103,7 +103,7 @@
         <div class="field purchase-line__new" data-line-new{% if not line.is_new %} hidden{% endif %}>
           <label for="line-new-category-{{ idx }}">Categoría</label>
           <select id="line-new-category-{{ idx }}" name="line_new_category" data-line-new-category>
-            {% for category in ['Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro'] %}
+            {% for category in ['Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro', 'Fertilizante'] %}
             <option value="{{ category }}"{% if line.new_category == category %} selected{% endif %}>{{ category }}</option>
             {% endfor %}
           </select>
@@ -132,6 +132,16 @@
                  class="{% if errors.get('line_' ~ idx ~ '_unit_cost') %}is-invalid{% endif %}">
           {% if errors.get('line_' ~ idx ~ '_unit_cost') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_unit_cost') }}</p>{% endif %}
           <p class="field-help" data-line-base>Escribe aquí lo que pagaste en total por la cantidad de esta línea. El costo por unidad base se calcula automáticamente.</p>
+        </div>
+
+        <div class="field purchase-line__center">
+          <label for="line-center-{{ idx }}">Destino del costo</label>
+          <select id="line-center-{{ idx }}" name="line_cost_center" data-line-center>
+            <option value=""{% if not line.cost_center %} selected{% endif %}>Automático según categoría</option>
+            {% for value, label in [('general', 'General'), ('pasto', 'Pasto'), ('pica', 'Pica pasto'), ('cercas', 'Cercas')] %}
+            <option value="{{ value }}"{% if line.cost_center == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
         </div>
 
         <div class="purchase-line__subtotal">
@@ -177,6 +187,22 @@
     <textarea id="compra-notes" name="notes" rows="3" maxlength="500">{{ form.notes }}</textarea>
   </div>
 
+  <div class="form-grid">
+    <div class="field">
+      <label for="compra-operator">Operador <span class="field-optional">opcional</span></label>
+      <input id="compra-operator" name="operator" type="text" maxlength="120" value="{{ form.operator or '' }}"
+             data-operator-autofill autocomplete="off" placeholder="Quién registra o corrige">
+    </div>
+    <div class="field">
+      <label for="compra-reason">Motivo de corrección <span class="field-optional">opcional</span></label>
+      <input id="compra-reason" name="correction_reason" type="text" maxlength="300"
+             value="{{ form.correction_reason or '' }}"
+             class="{% if errors.get('correction_reason') %}is-invalid{% endif %}"
+             placeholder="Obligatorio si el periodo está cerrado">
+      {% if errors.get('correction_reason') %}<p class="field-error">{{ errors.correction_reason }}</p>{% endif %}
+    </div>
+  </div>
+
   <div class="form-actions">
     <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar compra' }}</button>
     <a class="btn btn--ghost" href="{{ url_for('purchase_detail', purchase_id=purchase.id) if mode == 'edit' and purchase else url_for('compras') }}">Cancelar</a>
@@ -209,7 +235,7 @@
       <div class="field purchase-line__new" data-line-new hidden>
         <label>Categoría</label>
         <select name="line_new_category" data-line-new-category>
-          {% for category in ['Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro'] %}
+          {% for category in ['Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro', 'Fertilizante'] %}
           <option value="{{ category }}">{{ category }}</option>
           {% endfor %}
         </select>
@@ -230,6 +256,16 @@
         <label data-line-cost-label>Costo total de esta compra <span class="req" aria-hidden="true">*</span></label>
         <input name="line_unit_cost" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="Ej.: 100" data-line-cost>
         <p class="field-help" data-line-base></p>
+      </div>
+      <div class="field purchase-line__center">
+        <label>Destino del costo</label>
+        <select name="line_cost_center" data-line-center>
+          <option value="" selected>Automático según categoría</option>
+          <option value="general">General</option>
+          <option value="pasto">Pasto</option>
+          <option value="pica">Pica pasto</option>
+          <option value="cercas">Cercas</option>
+        </select>
       </div>
       <div class="purchase-line__subtotal">
         <span class="purchase-line__subtotal-label">Subtotal</span>

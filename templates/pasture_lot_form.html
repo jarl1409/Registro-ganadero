@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Editar lote' if mode == 'edit' else 'Nuevo lote' }} · Pastos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('pasture.dashboard') }}">{{ icon('arrow-left', 16) }} Pastos</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ 'Editar lote' if mode == 'edit' else 'Nuevo lote' }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Lotes de pasto</p>
+    <h1>{{ 'Editar ' ~ lot.name if mode == 'edit' else 'Nuevo lote' }}</h1>
+    <p class="lede">El área se registra en m². Si cambia, se guarda el historial con fecha y operador.</p>
+  </div>
+</section>
+
+<form class="card form-card form-card--wide" method="post"
+      action="{{ url_for('pasture.lot_edit', lot_id=lot.id) if mode == 'edit' else url_for('pasture.lot_new') }}">
+  {% if errors %}
+  <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados.</div>
+  {% endif %}
+  <div class="field">
+    <label for="lot-name">Nombre <span class="req" aria-hidden="true">*</span></label>
+    <input id="lot-name" name="name" type="text" maxlength="120" required value="{{ form.name }}"
+           class="{% if errors.get('name') %}is-invalid{% endif %}">
+    {% if errors.get('name') %}<p class="field-error">{{ errors.name }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label for="lot-area">Área (m²) <span class="req" aria-hidden="true">*</span></label>
+    <input id="lot-area" name="area_m2" type="number" inputmode="decimal" step="0.01" min="0" required
+           value="{{ form.area_m2 }}" class="{% if errors.get('area_m2') %}is-invalid{% endif %}">
+    {% if errors.get('area_m2') %}<p class="field-error">{{ errors.area_m2 }}</p>{% endif %}
+    <p class="field-help">Ej.: 1 hectárea = 10.000 m². Si todavía no conoces el área, puedes dejarla en 0.</p>
+  </div>
+  <div class="field">
+    <label for="lot-notes">Notas <span class="field-optional">opcional</span></label>
+    <textarea id="lot-notes" name="notes" rows="3" maxlength="500">{{ form.notes }}</textarea>
+  </div>
+  {% if mode == 'edit' %}
+  <div class="field">
+    <label for="lot-reason">Motivo del cambio de área <span class="field-optional">opcional</span></label>
+    <input id="lot-reason" name="correction_reason" type="text" maxlength="300" value="{{ request.form.get('correction_reason', '') }}" placeholder="Ej.: nueva medición con GPS">
+  </div>
+  {% endif %}
+  <div class="form-actions">
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Crear lote' }}</button>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.lot_detail', lot_id=lot.id) if mode == 'edit' else url_for('pasture.dashboard') }}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

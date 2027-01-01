@@ -134,6 +134,34 @@
 </section>
 {% endif %}
 
+{% if upcoming_cuts %}
+<section class="card low-stock-card pasture-upcoming-card" aria-labelledby="titulo-proximos-cortes">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Pastos</p>
+      <h2 id="titulo-proximos-cortes">Próximos cortes</h2>
+      <p class="card-sub">Programación registrada en el último corte de cada lote.</p>
+    </div>
+    <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.dashboard') }}">Ver pastos {{ icon('arrow-right', 15) }}</a>
+  </div>
+  <ul class="low-stock-list">
+    {% for item in upcoming_cuts %}
+    <li>
+      <a href="{{ url_for('pasture.lot_detail', lot_id=item.id) }}">
+        <span>
+          <strong>{{ item.name }}</strong>
+          <small>Último corte: {{ item.last_cut_date|fecha }}</small>
+        </span>
+        <span class="chip chip--{{ 'overdue' if item.state in ('overdue', 'today') else 'soon' if item.state == 'soon' else 'neutral' }}">
+          {{ item.next_cut_date|fecha }}{% if item.days is not none %} · {{ item.days }} d{% endif %}
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% if stats.total_animals == 0 %}
 <section class="card onboarding">
   <div class="onboarding__art" aria-hidden="true">{{ icon('cow', 48) }}</div>

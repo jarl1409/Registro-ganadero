@@ -21,7 +21,9 @@
   </div>
   <div class="page-head__actions">
     <a class="btn btn--ghost" href="{{ url_for('purchase_edit', purchase_id=purchase.id) }}">{{ icon('pencil', 18) }} Editar</a>
-    <form method="post" action="{{ url_for('purchase_delete', purchase_id=purchase.id) }}" data-confirm="¿Eliminar esta compra? Se revertirá el stock y se recalcularán los costos.">
+    <form class="inline-action" method="post" action="{{ url_for('purchase_delete', purchase_id=purchase.id) }}" data-confirm="¿Eliminar esta compra? Se revertirá el stock y se recalcularán los costos.">
+      <input type="hidden" name="operator" value="" data-operator-autofill>
+      <input type="text" name="correction_reason" placeholder="Motivo (si el periodo está cerrado)" maxlength="300" aria-label="Motivo para eliminar la compra">
       <button class="btn btn--danger btn--small" type="submit">{{ icon('trash', 16) }} Eliminar</button>
     </form>
   </div>
@@ -74,7 +76,7 @@
         <div class="purchase-item-card__top">
           <div class="purchase-item-card__identity">
             <h3><a href="{{ url_for('insumo_detail', supply_id=item.supply_id) }}">{{ item.supply_name }}</a></h3>
-            <span>{{ item.presentation_name or 'Unidad base' }}{% if item.presentation_name %} · {{ item.unit_factor|num(2) }} {{ item.supply_unit }} por presentación{% endif %}</span>
+            <span>{{ item.presentation_name or 'Unidad base' }}{% if item.presentation_name %} · {{ item.unit_factor|num(2) }} {{ item.supply_unit }} por presentación{% endif %} · Destino: {{ {'pasto':'Pasto','pica':'Pica pasto','cercas':'Cercas','general':'General'}.get(item.cost_center, 'General') }}</span>
           </div>
           <p class="purchase-item-card__total">
             <span>Total de esta línea</span>

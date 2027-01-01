@@ -1058,7 +1058,7 @@ def validate_vaccination_batch_form(form: dict) -> tuple[dict, dict]:
 # Insumos: categorías, unidades, presentaciones, movimientos y costos
 # ---------------------------------------------------------------------------
 
-SUPPLY_CATEGORIES = ("Medicina", "Alimento", "Materiales", "Herramientas", "Otro")
+SUPPLY_CATEGORIES = ("Medicina", "Alimento", "Materiales", "Herramientas", "Otro", "Fertilizante")
 SUPPLY_UNITS = ("kg", "g", "L", "ml", "unidad", "dosis")
 SUPPLY_MOVEMENT_KINDS = ("apertura", "entrada", "salida", "ajuste")
 

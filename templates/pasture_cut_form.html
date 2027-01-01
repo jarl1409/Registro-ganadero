@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Editar corte' if mode == 'edit' else 'Registrar corte' }} · Pastos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('pasture.cuts_list') }}">{{ icon('arrow-left', 16) }} Cortes y ciclos</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ 'Editar corte' if mode == 'edit' else 'Registrar corte' }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Producción de pasto</p>
+    <h1>{{ 'Editar corte' if mode == 'edit' else 'Registrar corte' }}</h1>
+    <p class="lede">La fecha del corte cierra el ciclo del lote y crea el siguiente. Un corte con 0 kg es válido: rinde 0 y su costo por kilo queda sin valor.</p>
+  </div>
+</section>
+
+<form class="card form-card form-card--wide" method="post"
+      action="{{ url_for('pasture.cut_edit', cut_id=cut.id) if mode == 'edit' and cut else url_for('pasture.cut_new') }}">
+  {% if errors %}
+  <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados.</div>
+  {% endif %}
+
+  <div class="form-grid">
+    <div class="field">
+      <label for="cut-lot">Lote <span class="req" aria-hidden="true">*</span></label>
+      <select id="cut-lot" name="lot_id" required class="{% if errors.get('lot_id') %}is-invalid{% endif %}">
+        <option value="">Elige un lote…</option>
+        {% for lot in lots %}
+        <option value="{{ lot.id }}"{% if form.lot_id|string == lot.id|string %} selected{% endif %}>{{ lot.name }}</option>
+        {% endfor %}
+      </select>
+      {% if errors.get('lot_id') %}<p class="field-error">{{ errors.lot_id }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="cut-date">Fecha del corte <span class="req" aria-hidden="true">*</span></label>
+      <input id="cut-date" name="date" type="date" max="{{ today_iso }}" value="{{ form.date|fecha_iso }}" required
+             class="{% if errors.get('date') %}is-invalid{% endif %}">
+      {% if errors.get('date') %}<p class="field-error">{{ errors.date }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="cut-next">Próximo corte programado <span class="field-optional">opcional</span></label>
+      <input id="cut-next" name="next_cut_date" type="date" value="{{ form.next_cut_date|fecha_iso }}"
+             class="{% if errors.get('next_cut_date') %}is-invalid{% endif %}">
+      {% if errors.get('next_cut_date') %}<p class="field-error">{{ errors.next_cut_date }}</p>{% endif %}
+      <p class="field-help">Alimenta el aviso de próximos cortes del panel y de Pastos.</p>
+    </div>
+  </div>
+
+  <div class="form-grid">
+    <div class="field">
+      <label for="cut-kg">Kg producidos <span class="req" aria-hidden="true">*</span></label>
+      <input id="cut-kg" name="kg_green" type="number" inputmode="decimal" step="0.01" min="0"
+             value="{{ form.kg_green }}" required class="{% if errors.get('kg_green') %}is-invalid{% endif %}">
+      {% if errors.get('kg_green') %}<p class="field-error">{{ errors.kg_green }}</p>{% endif %}
+      <p class="field-help">Puedes registrar 0 si no hubo producción.</p>
+    </div>
+    <div class="field">
+      <label for="cut-factor">Factor de conversión <span class="field-optional">por defecto 1</span></label>
+      <input id="cut-factor" name="conversion_factor" type="number" inputmode="decimal" step="0.0001" min="0.0001"
+             value="{{ form.conversion_factor }}" placeholder="1" class="{% if errors.get('conversion_factor') %}is-invalid{% endif %}">
+      {% if errors.get('conversion_factor') %}<p class="field-error">{{ errors.conversion_factor }}</p>{% endif %}
+      <p class="field-help">Kg producidos = kg registrados × factor. Deja 1 si no aplica.</p>
+    </div>
+  </div>
+
+  <div class="form-grid">
+    <div class="field">
+      <label for="cut-dry">Materia seca (%) <span class="field-optional">opcional, futuro</span></label>
+      <input id="cut-dry" name="dry_matter_pct" type="number" inputmode="decimal" step="0.01" min="0" max="100"
+             value="{{ form.dry_matter_pct }}" class="{% if errors.get('dry_matter_pct') %}is-invalid{% endif %}">
+      {% if errors.get('dry_matter_pct') %}<p class="field-error">{{ errors.dry_matter_pct }}</p>{% endif %}
+      <p class="field-help">Se guarda para análisis futuros; no modifica los cálculos actuales.</p>
+    </div>
+    <div class="field">
+      <label for="cut-waste">Merma (%) <span class="field-optional">opcional, futuro</span></label>
+      <input id="cut-waste" name="waste_pct" type="number" inputmode="decimal" step="0.01" min="0" max="100"
+             value="{{ form.waste_pct }}" class="{% if errors.get('waste_pct') %}is-invalid{% endif %}">
+      {% if errors.get('waste_pct') %}<p class="field-error">{{ errors.waste_pct }}</p>{% endif %}
+      <p class="field-help">Campo informativo futuro; no entra al cálculo v1.</p>
+    </div>
+  </div>
+
+  <div class="form-grid">
+    <div class="field">
+      <label for="cut-operator">Operador</label>
+      <input id="cut-operator" name="operator" type="text" maxlength="120" value="{{ form.operator }}" data-operator-autofill autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="cut-reason">Motivo de corrección <span class="field-optional">opcional, obligatorio en periodo cerrado</span></label>
+      <input id="cut-reason" name="correction_reason" type="text" maxlength="300"
+             value="{{ form.correction_reason }}" class="{% if errors.get('correction_reason') %}is-invalid{% endif %}">
+      {% if errors.get('correction_reason') %}<p class="field-error">{{ errors.correction_reason }}</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="cut-notes">Notas <span class="field-optional">opcional</span></label>
+    <textarea id="cut-notes" name="notes" rows="2" maxlength="500">{{ form.notes }}</textarea>
+  </div>
+
+  <div class="form-actions">
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar corte' }}</button>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.lot_detail', lot_id=cut.lot_id) if mode == 'edit' and cut else url_for('pasture.cuts_list') }}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

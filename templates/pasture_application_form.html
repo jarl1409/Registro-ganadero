@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Editar aplicación' if mode == 'edit' else 'Nueva aplicación' }} · Pastos{% endblock %}
+
+{% macro line_fields(line, idx, catalog, errors) %}
+{% set selected_supply = line.get('supply_id', '') %}
+{% set selected_presentation = line.get('presentation_id', '') %}
+<div class="pasture-line" data-line>
+  <input type="hidden" name="line_item_id" value="{{ line.get('item_id', '') }}">
+  <div class="pasture-line__grid">
+    <div class="field pasture-line__supply">
+      <label for="app-supply-{{ idx }}">Insumo <span class="req" aria-hidden="true">*</span></label>
+      <select id="app-supply-{{ idx }}" name="line_supply_id" data-line-supply
+              class="{% if errors.get('line_' ~ idx ~ '_supply_id') %}is-invalid{% endif %}">
+        <option value="">Elige un insumo…</option>
+        {% for item in catalog %}
+        <option value="{{ item.id }}" data-unit="{{ item.unit }}"
+                {% if selected_supply and selected_supply|string == item.id|string %} selected{% endif %}>
+          {{ item.name }} ({{ item.unit }})
+        </option>
+        {% endfor %}
+      </select>
+      {% if errors.get('line_' ~ idx ~ '_supply_id') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_supply_id') }}</p>{% endif %}
+    </div>
+
+    <div class="field pasture-line__presentation">
+      <label for="app-presentation-{{ idx }}">Presentación</label>
+      <select id="app-presentation-{{ idx }}" name="line_presentation_id" data-line-presentation>
+        <option value="">Unidad base (× 1)</option>
+        {% if selected_supply %}
+          {% for item in catalog %}
+            {% if selected_supply|string == item.id|string %}
+              {% for presentation in item.presentations %}
+              <option value="{{ presentation.id }}"
+                      {% if selected_presentation and selected_presentation|string == presentation.id|string %} selected{% endif %}>
+                {{ presentation.name }} (× {{ presentation.factor }} {{ item.unit }})
+              </option>
+              {% endfor %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+      </select>
+      {% if errors.get('line_' ~ idx ~ '_presentation_id') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_presentation_id') }}</p>{% endif %}
+    </div>
+
+    <div class="field pasture-line__qty">
+      <label for="app-quantity-{{ idx }}" data-line-quantity-label>Cantidad <span class="req" aria-hidden="true">*</span></label>
+      <input id="app-quantity-{{ idx }}" name="line_quantity" type="number" inputmode="decimal"
+             step="0.0001" min="0" value="{{ line.get('quantity_raw', '') }}" required
+             data-line-quantity class="{% if errors.get('line_' ~ idx ~ '_quantity') %}is-invalid{% endif %}">
+      {% if errors.get('line_' ~ idx ~ '_quantity') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_quantity') }}</p>{% endif %}
+    </div>
+
+    <div class="field pasture-line__cost">
+      <label for="app-cost-{{ idx }}" data-line-cost-label>Costo manual por unidad base <span class="field-optional">opcional</span></label>
+      <input id="app-cost-{{ idx }}" name="line_unit_cost" type="number" inputmode="decimal"
+             step="0.0001" min="0" value="{{ line.get('override_raw', '') }}"
+             placeholder="Automático" data-line-cost
+             class="{% if errors.get('line_' ~ idx ~ '_unit_cost') %}is-invalid{% endif %}">
+      {% if errors.get('line_' ~ idx ~ '_unit_cost') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_unit_cost') }}</p>{% endif %}
+      <p class="field-help" data-line-cost-help>Se usa el costo promedio actual del stock.</p>
+    </div>
+
+    <div class="field pasture-line__reason">
+      <label for="app-reason-{{ idx }}">Motivo del costo manual <span class="field-optional">si lo escribes</span></label>
+      <input id="app-reason-{{ idx }}" name="line_override_reason" type="text" maxlength="200"
+             value="{{ line.get('override_reason', '') }}"
+             class="{% if errors.get('line_' ~ idx ~ '_override_reason') %}is-invalid{% endif %}">
+      {% if errors.get('line_' ~ idx ~ '_override_reason') %}<p class="field-error">{{ errors.get('line_' ~ idx ~ '_override_reason') }}</p>{% endif %}
+    </div>
+
+    <div class="pasture-line__summary">
+      <span class="pasture-line__base" data-line-base>—</span>
+      <strong data-line-total>0,00</strong>
+      <button class="icon-btn" type="button" data-remove-line aria-label="Quitar línea">{{ icon('trash', 16) }}</button>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="breadcrumb">
+  {% if mode == 'edit' and application %}
+  <a href="{{ url_for('pasture.lot_detail', lot_id=application.lot_id) }}">{{ icon('arrow-left', 16) }} Lote</a>
+  {% else %}
+  <a href="{{ url_for('pasture.applications_list') }}">{{ icon('arrow-left', 16) }} Aplicaciones</a>
+  {% endif %}
+  <span aria-hidden="true">/</span>
+  <span>{{ 'Editar aplicación' if mode == 'edit' else 'Nueva aplicación' }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Insumos aplicados al pasto</p>
+    <h1>{{ 'Editar aplicación' if mode == 'edit' else 'Nueva aplicación' }}</h1>
+    <p class="lede">Las cantidades se convierten a la unidad base del insumo (kg, g, L, ml) y descuentan stock. El costo queda congelado con el promedio del momento.</p>
+  </div>
+</section>
+
+<form class="card form-card form-card--wide" method="post" data-pasture-application-form
+      action="{{ url_for('pasture.application_edit', application_id=application.id) if mode == 'edit' and application else url_for('pasture.application_new') }}">
+  {% if errors %}
+  <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados antes de guardar.{% if errors.get('_form') %} {{ errors.get('_form') }}{% endif %}</div>
+  {% endif %}
+
+  <div class="form-grid">
+    <div class="field">
+      <label for="app-lot">Lote <span class="req" aria-hidden="true">*</span></label>
+      <select id="app-lot" name="lot_id" required class="{% if errors.get('lot_id') %}is-invalid{% endif %}">
+        <option value="">Elige un lote…</option>
+        {% for lot in lots %}
+        <option value="{{ lot.id }}"{% if form.lot_id|string == lot.id|string %} selected{% endif %}>{{ lot.name }}{% if lot.area_m2 %} · {{ lot.area_m2|num(2) }} m²{% endif %}</option>
+        {% endfor %}
+      </select>
+      {% if errors.get('lot_id') %}<p class="field-error">{{ errors.lot_id }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="app-date">Fecha <span class="req" aria-hidden="true">*</span></label>
+      <input id="app-date" name="date" type="date" value="{{ form.date|fecha_iso }}" max="{{ today_iso }}" required
+             class="{% if errors.get('date') %}is-invalid{% endif %}">
+      {% if errors.get('date') %}<p class="field-error">{{ errors.date }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="app-operator">Operador</label>
+      <input id="app-operator" name="operator" type="text" maxlength="120" value="{{ form.operator }}" data-operator-autofill autocomplete="off">
+    </div>
+  </div>
+
+  <div class="pasture-lines" data-pasture-lines>
+    {% set line_items = items if items else [{}] %}
+    {% for line in line_items %}
+      {{ line_fields(line, loop.index0, catalog, errors) }}
+    {% endfor %}
+  </div>
+  <div class="pasture-lines__footer">
+    <button class="btn btn--soft btn--small" type="button" data-add-line>{{ icon('plus', 16) }} Agregar insumo</button>
+    <p class="field-help">Puedes registrar varias líneas en una misma aplicación.</p>
+  </div>
+
+  <div class="field">
+    <label for="app-notes">Notas <span class="field-optional">opcional</span></label>
+    <textarea id="app-notes" name="notes" rows="2" maxlength="500">{{ form.notes }}</textarea>
+  </div>
+
+  <label class="check-line" for="app-allow-negative">
+    <input id="app-allow-negative" type="checkbox" name="allow_negative" value="1"{% if form.allow_negative %} checked{% endif %}>
+    <span>Confirmo que quiero continuar aunque el stock quede negativo</span>
+  </label>
+  <p class="field-help">Si la aplicación supera el stock disponible, el sistema lo avisará y solo guardará si marcas esta casilla.</p>
+
+  <div class="field">
+    <label for="app-correction-reason">Motivo de corrección <span class="field-optional">opcional, obligatorio en periodo cerrado</span></label>
+    <input id="app-correction-reason" name="correction_reason" type="text" maxlength="300"
+           value="{{ form.correction_reason }}" class="{% if errors.get('correction_reason') %}is-invalid{% endif %}">
+    {% if errors.get('correction_reason') %}<p class="field-error">{{ errors.correction_reason }}</p>{% endif %}
+  </div>
+
+  <div class="form-actions">
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar aplicación' }}</button>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.lot_detail', lot_id=application.lot_id) if mode == 'edit' and application else url_for('pasture.applications_list') }}">Cancelar</a>
+  </div>
+</form>
+
+<template id="pasture-application-line-template">
+  {{ line_fields({}, '__IDX__', catalog, {}) }}
+</template>
+<div id="pasture-catalog" data-catalogo="{{ catalog_json|forceescape }}" hidden></div>
+{% endblock %}

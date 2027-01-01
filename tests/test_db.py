@@ -140,3 +140,77 @@ def test_init_db_creates_and_prunes_idempotency_keys(tmp_path, monkeypatch):
     finally:
         verified.close()
     assert keys == ["new-key-001"]
+
+
+def test_init_db_migrates_pasture_schema_and_seeds_lots_once(tmp_path, monkeypatch):
+    path = tmp_path / "legacy-pasture.db"
+    monkeypatch.setenv("DATABASE_PATH", str(path))
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """CREATE TABLE supplies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+        category TEXT NOT NULL DEFAULT 'Medicina'
+            CHECK (category IN ('Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro')),
+        unit TEXT NOT NULL DEFAULT 'ml'
+            CHECK (unit IN ('kg', 'g', 'L', 'ml', 'unidad', 'dosis')),
+        min_stock REAL NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+    )
+    connection.execute(
+        """CREATE TABLE supply_movements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, supply_id INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('apertura', 'entrada', 'salida', 'ajuste')),
+        quantity REAL NOT NULL, unit_cost REAL, total_cost REAL,
+        purchase_id INTEGER, purchase_item_id INTEGER,
+        source_type TEXT NOT NULL DEFAULT 'manual'
+            CHECK (source_type IN ('manual', 'compra', 'vacunacion', 'apertura')),
+        source_id INTEGER, notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+    )
+    connection.execute(
+        "INSERT INTO supplies (id, name, category, unit, created_at, updated_at) VALUES (1, 'Viejo', 'Medicina', 'ml', 't', 't')"
+    )
+    connection.execute(
+        "INSERT INTO supply_movements (id, supply_id, date, kind, quantity, source_type, created_at, updated_at) "
+        "VALUES (1, 1, '2026-01-01', 'apertura', 10, 'apertura', 't', 't')"
+    )
+    connection.commit()
+    connection.close()
+
+    db.init_db()
+    migrated = db.connect()
+    try:
+        assert db.fetch_one(migrated, "SELECT name FROM supplies WHERE id = 1")["name"] == "Viejo"
+        assert db.fetch_one(migrated, "SELECT id FROM supply_movements WHERE id = 1")["id"] == 1
+        db.execute_write(
+            migrated,
+            "INSERT INTO supplies (name, category, unit, created_at, updated_at) VALUES ('Urea', 'Fertilizante', 'kg', 't', 't')",
+        )
+        db.execute_write(
+            migrated,
+            "INSERT INTO supply_movements (supply_id, date, kind, quantity, source_type, source_id, created_at, updated_at) "
+            "VALUES (2, '2026-01-02', 'salida', -1, 'pasto_aplicacion', 5, 't', 't')",
+        )
+        lots = db.fetch_all(migrated, "SELECT id, name, area_m2, active FROM pasture_lots ORDER BY id")
+        migrations = db.fetch_all(migrated, "SELECT name FROM schema_migrations")
+        tables = {row[0] for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    finally:
+        migrated.close()
+    assert [lot["name"] for lot in lots] == [f"Lote {i}" for i in range(1, 21)]
+    assert all(lot["active"] == 1 and lot["area_m2"] == 0 for lot in lots)
+    assert "seed_pasture_lots" in {m["name"] for m in migrations}
+    assert {"pasture_cuts", "pica_allocations", "finance_movements", "operation_audit"} <= tables
+
+    db.init_db()
+    verified = db.connect()
+    try:
+        assert db.fetch_one(verified, "SELECT COUNT(*) AS n FROM pasture_lots")["n"] == 20
+        assert db.fetch_one(verified, "SELECT COUNT(*) AS n FROM supplies")["n"] == 2
+    finally:
+        verified.close()

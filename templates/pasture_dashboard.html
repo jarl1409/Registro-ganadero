@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Pastos{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Costos de producción · {{ month_label }}</p>
+    <h1>Pastos</h1>
+    <p class="lede">Lotes, ciclos de corte, aplicaciones de insumos, pica pasto y costo real por kilo.</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--ghost" href="{{ url_for('pasture.report_monthly') }}">{{ icon('list', 18) }} Reporte mensual</a>
+    <a class="btn btn--primary" href="{{ url_for('pasture.cut_new') }}">{{ icon('plus', 18) }} Registrar corte</a>
+  </div>
+</section>
+
+{% include "_pasture_tabs.html" %}
+
+<section class="stats-grid" aria-label="Indicadores de pastos">
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Lotes activos</span>
+      <span class="stat-card__icon stat-card__icon--aqua">{{ icon('list', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ active_count }}</p>
+    <p class="stat-card__foot">{{ total_area|num(2) }} m² · {{ (total_area / 10000)|num(2) }} ha</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Kg del mes</span>
+      <span class="stat-card__icon stat-card__icon--lagoon">{{ icon('weight', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ kg_month|num(1) }}</p>
+    <p class="stat-card__foot">Materia verde cosechada en {{ month_label }}</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Cortes registrados</span>
+      <span class="stat-card__icon stat-card__icon--amber">{{ icon('calendar', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ cuts_count }}</p>
+    <p class="stat-card__foot">Ciclos cerrados entre cortes</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top">
+      <span class="stat-card__label">Insumos en ciclo abierto</span>
+      <span class="stat-card__icon stat-card__icon--rust">{{ icon('tag', 20) }}</span>
+    </div>
+    <p class="stat-card__value">{{ total_open_cost|num(2) }}</p>
+    <p class="stat-card__foot">Aplicaciones desde el último corte</p>
+  </article>
+</section>
+
+{% if upcoming %}
+<section class="card" aria-labelledby="titulo-proximos">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Programación</p>
+      <h2 id="titulo-proximos">Próximos cortes</h2>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead>
+        <tr><th>Lote</th><th>Último corte</th><th>Próximo corte</th><th>Estado</th></tr>
+      </thead>
+      <tbody>
+        {% for item in upcoming %}
+        <tr>
+          <td><a href="{{ url_for('pasture.lot_detail', lot_id=item.id) }}"><strong>{{ item.name }}</strong></a></td>
+          <td>{{ item.last_cut_date|fecha }}</td>
+          <td>{{ item.next_cut_date|fecha }}</td>
+          <td><span class="chip chip--{{ 'overdue' if item.state == 'overdue' else 'today' if item.state == 'today' else 'soon' if item.state == 'soon' else 'neutral' }}">{{ 'Vencido' if item.state == 'overdue' else 'Hoy' if item.state == 'today' else 'Próximo' if item.state == 'soon' else 'Programado' }}{% if item.days is not none %} · {{ item.days }} d{% endif %}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="card" id="lotes" aria-labelledby="titulo-lotes">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Lotes</p>
+      <h2 id="titulo-lotes">Lotes de pasto</h2>
+      <p class="card-sub">El área se guarda en m²; al editarla queda historial del cambio.</p>
+    </div>
+    <div class="page-head__actions">
+      <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.dashboard', archivados='' if show_archived else '1') }}#lotes">{{ 'Ocultar archivados' if show_archived else 'Ver archivados' }}</a>
+      <a class="btn btn--small btn--primary" href="{{ url_for('pasture.lot_new') }}">{{ icon('plus', 16) }} Nuevo lote</a>
+    </div>
+  </div>
+  {% if lots %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead>
+        <tr>
+          <th>Lote</th><th class="record-table__number">Área m²</th><th class="record-table__number">ha</th>
+          <th>Último corte</th><th>Próximo corte</th><th class="record-table__number">Kg mes</th>
+          <th class="record-table__number">Insumos ciclo</th><th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for lot in lots %}
+        <tr>
+          <td><a href="{{ url_for('pasture.lot_detail', lot_id=lot.id) }}"><strong>{{ lot.name }}</strong></a>{% if not lot.active %} <span class="chip chip--neutral">Archivado</span>{% endif %}</td>
+          <td class="record-table__number">{{ lot.area_m2|num(2) }}</td>
+          <td class="record-table__number">{{ (lot.area_m2 / 10000)|num(3) }}</td>
+          <td>{{ lot.last_cut.date|fecha if lot.last_cut else '—' }}</td>
+          <td>{{ lot.next_cut_date|fecha if lot.next_cut_date else '—' }}</td>
+          <td class="record-table__number">{{ lot.kg_month|num(1) }}</td>
+          <td class="record-table__number">{{ lot.open_cost.cost|num(2) }}</td>
+          <td class="record-table__actions">
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.lot_detail', lot_id=lot.id) }}">{{ 'Reactivar' if not lot.active else 'Ver' }}</a>
+            {% if lot.active %}
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.cut_new', lot=lot.id) }}">Corte</a>
+            <a class="btn btn--small btn--soft" href="{{ url_for('pasture.application_new', lot=lot.id) }}">Aplicar</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact">
+    <h3>No hay lotes activos</h3>
+    <p>Crea un lote o reactiva uno archivado.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

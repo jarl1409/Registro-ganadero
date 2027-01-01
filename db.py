@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -112,7 +113,7 @@ CREATE TABLE IF NOT EXISTS supplies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL COLLATE NOCASE UNIQUE,
     category TEXT NOT NULL DEFAULT 'Medicina'
-        CHECK (category IN ('Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro')),
+        CHECK (category IN ('Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro', 'Fertilizante')),
     unit TEXT NOT NULL DEFAULT 'ml'
         CHECK (unit IN ('kg', 'g', 'L', 'ml', 'unidad', 'dosis')),
     min_stock REAL NOT NULL DEFAULT 0,
@@ -165,6 +166,7 @@ CREATE TABLE IF NOT EXISTS purchase_items (
     base_quantity REAL NOT NULL CHECK (base_quantity > 0),
     unit_cost REAL NOT NULL DEFAULT 0,
     line_cost REAL NOT NULL DEFAULT 0,
+    cost_center TEXT NOT NULL DEFAULT 'general',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -183,7 +185,7 @@ CREATE TABLE IF NOT EXISTS supply_movements (
     purchase_id INTEGER REFERENCES purchases(id) ON DELETE CASCADE,
     purchase_item_id INTEGER REFERENCES purchase_items(id) ON DELETE CASCADE,
     source_type TEXT NOT NULL DEFAULT 'manual'
-        CHECK (source_type IN ('manual', 'compra', 'vacunacion', 'apertura')),
+        CHECK (source_type IN ('manual', 'compra', 'vacunacion', 'apertura', 'pasto_aplicacion', 'pasto_reverso', 'pica_consumo')),
     source_id INTEGER,
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
@@ -208,6 +210,205 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
 
 CREATE INDEX IF NOT EXISTS idx_idempotency_keys_created
     ON idempotency_keys (created_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_supply_movements_pasture_source
+    ON supply_movements (source_type, source_id)
+    WHERE source_type IN ('pasto_aplicacion', 'pasto_reverso', 'pica_consumo');
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    name TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pasture_lots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    area_m2 REAL NOT NULL DEFAULT 0 CHECK (area_m2 >= 0),
+    active INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pasture_lot_area_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lot_id INTEGER NOT NULL REFERENCES pasture_lots(id) ON DELETE CASCADE,
+    previous_area_m2 REAL NOT NULL,
+    new_area_m2 REAL NOT NULL,
+    changed_at TEXT NOT NULL,
+    actor TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_pasture_lot_area_lot
+    ON pasture_lot_area_history (lot_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS pasture_cuts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lot_id INTEGER NOT NULL REFERENCES pasture_lots(id) ON DELETE RESTRICT,
+    date TEXT NOT NULL,
+    kg_green REAL NOT NULL DEFAULT 0 CHECK (kg_green >= 0),
+    conversion_factor REAL NOT NULL DEFAULT 1.0 CHECK (conversion_factor > 0),
+    dry_matter_pct REAL,
+    waste_pct REAL,
+    next_cut_date TEXT,
+    operator TEXT NOT NULL DEFAULT 'Sin identificar',
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'void')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pasture_cuts_lot_date_active
+    ON pasture_cuts (lot_id, date)
+    WHERE status = 'active';
+
+CREATE INDEX IF NOT EXISTS idx_pasture_cuts_date
+    ON pasture_cuts (date, lot_id);
+
+CREATE TABLE IF NOT EXISTS pasture_cycles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lot_id INTEGER NOT NULL REFERENCES pasture_lots(id) ON DELETE CASCADE,
+    cut_id INTEGER NOT NULL UNIQUE REFERENCES pasture_cuts(id) ON DELETE CASCADE,
+    previous_cut_date TEXT,
+    cut_date TEXT NOT NULL,
+    next_cut_date TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pasture_cycles_lot_date
+    ON pasture_cycles (lot_id, cut_date DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS pasture_applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lot_id INTEGER NOT NULL REFERENCES pasture_lots(id) ON DELETE RESTRICT,
+    date TEXT NOT NULL,
+    operator TEXT NOT NULL DEFAULT 'Sin identificar',
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'reversed')),
+    reversal_reason TEXT NOT NULL DEFAULT '',
+    reversed_at TEXT,
+    reversed_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pasture_applications_lot_date
+    ON pasture_applications (lot_id, date DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS pasture_application_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL REFERENCES pasture_applications(id) ON DELETE CASCADE,
+    supply_id INTEGER NOT NULL REFERENCES supplies(id) ON DELETE RESTRICT,
+    presentation_id INTEGER REFERENCES supply_presentations(id) ON DELETE SET NULL,
+    presentation_name TEXT NOT NULL DEFAULT '',
+    presentation_factor REAL NOT NULL DEFAULT 1.0 CHECK (presentation_factor > 0),
+    quantity REAL NOT NULL CHECK (quantity > 0),
+    base_quantity REAL NOT NULL CHECK (base_quantity > 0),
+    unit_cost REAL NOT NULL DEFAULT 0,
+    total_cost REAL NOT NULL DEFAULT 0,
+    cost_source TEXT NOT NULL DEFAULT 'promedio' CHECK (cost_source IN ('promedio', 'manual', 'referencial')),
+    cost_override_reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pasture_app_items_app
+    ON pasture_application_items (application_id);
+
+CREATE TABLE IF NOT EXISTS pica_expenses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'otro' CHECK (kind IN ('mantenimiento', 'gasolina', 'aceite', 'otro')),
+    origin TEXT NOT NULL DEFAULT 'directo' CHECK (origin IN ('directo', 'compra', 'stock')),
+    amount REAL NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    allocation_percent REAL NOT NULL DEFAULT 100 CHECK (allocation_percent > 0 AND allocation_percent <= 100),
+    allocation_period TEXT NOT NULL,
+    purchase_id INTEGER REFERENCES purchases(id) ON DELETE CASCADE,
+    purchase_item_id INTEGER REFERENCES purchase_items(id) ON DELETE SET NULL,
+    supply_id INTEGER REFERENCES supplies(id) ON DELETE RESTRICT,
+    supply_quantity REAL,
+    unit_cost REAL,
+    supply_movement_id INTEGER REFERENCES supply_movements(id) ON DELETE SET NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    operator TEXT NOT NULL DEFAULT 'Sin identificar',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pica_expenses_date
+    ON pica_expenses (date DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_pica_expenses_period
+    ON pica_expenses (allocation_period);
+
+CREATE TABLE IF NOT EXISTS pica_allocations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    expense_id INTEGER NOT NULL REFERENCES pica_expenses(id) ON DELETE CASCADE,
+    period TEXT NOT NULL,
+    lot_id INTEGER NOT NULL REFERENCES pasture_lots(id) ON DELETE CASCADE,
+    kg REAL NOT NULL DEFAULT 0,
+    amount REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    UNIQUE (expense_id, period, lot_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pica_allocations_period_lot
+    ON pica_allocations (period, lot_id);
+
+CREATE TABLE IF NOT EXISTS finance_movements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'salida' CHECK (category IN ('salida', 'cercas', 'otro')),
+    amount REAL NOT NULL CHECK (amount > 0),
+    description TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    operator TEXT NOT NULL DEFAULT 'Sin identificar',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_finance_movements_date
+    ON finance_movements (date DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS product_inflows (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL,
+    product TEXT NOT NULL,
+    quantity REAL NOT NULL CHECK (quantity > 0),
+    unit TEXT NOT NULL DEFAULT 'kg',
+    lot_id INTEGER REFERENCES pasture_lots(id) ON DELETE SET NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    operator TEXT NOT NULL DEFAULT 'Sin identificar',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_product_inflows_date
+    ON product_inflows (date DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS pasture_period_closes (
+    period TEXT PRIMARY KEY,
+    status TEXT NOT NULL DEFAULT 'closed' CHECK (status IN ('closed', 'open')),
+    actor TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS operation_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity TEXT NOT NULL,
+    entity_id INTEGER,
+    action TEXT NOT NULL,
+    actor TEXT NOT NULL DEFAULT 'Sin identificar',
+    reason TEXT NOT NULL DEFAULT '',
+    before_json TEXT NOT NULL DEFAULT '',
+    after_json TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_operation_audit_entity
+    ON operation_audit (entity, entity_id, id DESC);
 """
 
 
@@ -372,6 +573,181 @@ def _ensure_supply_formula_columns(connection) -> None:
     connection.commit()
 
 
+def _table_sql(connection, table: str) -> str:
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+    ).fetchone()
+    if row is None:
+        return ""
+    return row[0] if isinstance(row, tuple) else row["sql"]
+
+
+def _schema_has_column(connection, table: str, column: str) -> bool:
+    cursor = connection.execute(f"PRAGMA table_info({table})")
+    try:
+        return any(row[1] == column for row in cursor.fetchall())
+    finally:
+        cursor.close()
+
+
+def _migration_applied(connection, name: str) -> bool:
+    row = connection.execute(
+        "SELECT 1 FROM schema_migrations WHERE name = ?", (name,)
+    ).fetchone()
+    return row is not None
+
+
+def _mark_migration(connection, name: str) -> None:
+    connection.execute(
+        "INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)",
+        (name, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+    )
+
+
+def _ensure_purchase_cost_center_column(connection) -> None:
+    if not _schema_has_column(connection, "purchase_items", "cost_center"):
+        connection.execute(
+            "ALTER TABLE purchase_items ADD COLUMN cost_center TEXT NOT NULL DEFAULT 'general'"
+        )
+        connection.commit()
+
+
+def _rebuild_table(connection, table: str, create_sql: str, columns: list[str]) -> None:
+    """Reemplaza una tabla preservando datos, IDs y columnas heredadas."""
+    existing = []
+    cursor = connection.execute(f"PRAGMA table_info({table})")
+    try:
+        existing = cursor.fetchall()
+    finally:
+        cursor.close()
+    extra_defs = []
+    canonical = set(columns)
+    for col in existing:
+        name = col[1]
+        if name in canonical:
+            continue
+        col_type = col[2] or "TEXT"
+        extra_defs.append(f"{name} {col_type}")
+        columns = columns + [name]
+    extra_sql = (", " + ", ".join(extra_defs)) if extra_defs else ""
+    temp = f"{table}__new"
+    connection.commit()
+    connection.execute("PRAGMA foreign_keys = OFF")
+    try:
+        connection.execute(f"DROP TABLE IF EXISTS {temp}")
+        connection.execute(
+            create_sql.replace(f"CREATE TABLE {table} (", f"CREATE TABLE {temp} (", 1)
+            .replace(f"CREATE TABLE IF NOT EXISTS {table} (", f"CREATE TABLE {temp} (", 1)
+            .replace(f"CREATE TABLE {table}(", f"CREATE TABLE {temp}(", 1)
+            .rstrip().rstrip(";")
+        )
+        # Add preserved legacy columns to the new table before copying.
+        for definition in extra_defs:
+            connection.execute(f"ALTER TABLE {temp} ADD COLUMN {definition}")
+        col_list = ", ".join(columns)
+        connection.execute(
+            f"INSERT INTO {temp} ({col_list}) SELECT {col_list} FROM {table}"
+        )
+        connection.execute(f"DROP TABLE {table}")
+        connection.execute(f"ALTER TABLE {temp} RENAME TO {table}")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")
+
+
+def _migrate_supply_category_and_sources(connection) -> None:
+    """Amplía los CHECK de categorías y orígenes de movimientos."""
+    supplies_sql = _table_sql(connection, "supplies")
+    if supplies_sql and "Fertilizante" not in supplies_sql:
+        create_sql = """
+CREATE TABLE supplies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    category TEXT NOT NULL DEFAULT 'Medicina'
+        CHECK (category IN ('Medicina', 'Alimento', 'Materiales', 'Herramientas', 'Otro', 'Fertilizante')),
+    unit TEXT NOT NULL DEFAULT 'ml'
+        CHECK (unit IN ('kg', 'g', 'L', 'ml', 'unidad', 'dosis')),
+    min_stock REAL NOT NULL DEFAULT 0,
+    formula_type TEXT NOT NULL DEFAULT 'none'
+        CHECK (formula_type IN ('none', 'linear', 'options')),
+    dose_ml REAL,
+    per_kg REAL,
+    options TEXT NOT NULL DEFAULT '',
+    rounding TEXT NOT NULL DEFAULT 'integer'
+        CHECK (rounding IN ('integer', 'half', 'decimal')),
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)"""
+        columns = [
+            "id", "name", "category", "unit", "min_stock", "formula_type",
+            "dose_ml", "per_kg", "options", "rounding", "notes",
+            "created_at", "updated_at",
+        ]
+        _rebuild_table(connection, "supplies", create_sql, columns)
+
+    movements_sql = _table_sql(connection, "supply_movements")
+    if movements_sql and "pasto_aplicacion" not in movements_sql:
+        create_sql = """
+CREATE TABLE supply_movements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    supply_id INTEGER NOT NULL REFERENCES supplies(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('apertura', 'entrada', 'salida', 'ajuste')),
+    quantity REAL NOT NULL,
+    unit_cost REAL,
+    total_cost REAL,
+    purchase_id INTEGER REFERENCES purchases(id) ON DELETE CASCADE,
+    purchase_item_id INTEGER REFERENCES purchase_items(id) ON DELETE CASCADE,
+    source_type TEXT NOT NULL DEFAULT 'manual'
+        CHECK (source_type IN ('manual', 'compra', 'vacunacion', 'apertura', 'pasto_aplicacion', 'pasto_reverso', 'pica_consumo')),
+    source_id INTEGER,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)"""
+        columns = [
+            "id", "supply_id", "date", "kind", "quantity", "unit_cost",
+            "total_cost", "purchase_id", "purchase_item_id", "source_type",
+            "source_id", "notes", "created_at", "updated_at",
+        ]
+        _rebuild_table(connection, "supply_movements", create_sql, columns)
+        connection.execute(
+            """CREATE INDEX IF NOT EXISTS idx_supply_movements_supply_date
+               ON supply_movements (supply_id, date DESC, id DESC)"""
+        )
+        connection.execute(
+            """CREATE INDEX IF NOT EXISTS idx_supply_movements_vaccination
+               ON supply_movements (source_type, source_id)
+               WHERE source_type = 'vacunacion'"""
+        )
+        connection.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS idx_supply_movements_pasture_source
+               ON supply_movements (source_type, source_id)
+               WHERE source_type IN ('pasto_aplicacion', 'pasto_reverso', 'pica_consumo')"""
+        )
+    connection.commit()
+
+
+def _seed_pasture_lots(connection) -> None:
+    if _migration_applied(connection, "seed_pasture_lots"):
+        return
+    count = connection.execute("SELECT COUNT(*) FROM pasture_lots").fetchone()[0]
+    if count == 0:
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for index in range(1, 21):
+            connection.execute(
+                """INSERT INTO pasture_lots (name, area_m2, active, notes, created_at, updated_at)
+                   VALUES (?, 0, 1, '', ?, ?)""",
+                (f"Lote {index}", stamp, stamp),
+            )
+    _mark_migration(connection, "seed_pasture_lots")
+    connection.commit()
+
+
 def init_db() -> None:
     """Crea las tablas e índices si aún no existen (idempotente)."""
     connection = connect()
@@ -388,6 +764,9 @@ def init_db() -> None:
         _ensure_animal_entry_date_column(connection)
         _ensure_vaccination_weight_id_column(connection)
         _ensure_supply_formula_columns(connection)
+        _ensure_purchase_cost_center_column(connection)
+        _migrate_supply_category_and_sources(connection)
+        _seed_pasture_lots(connection)
         cutoff = (
             datetime.now(timezone.utc) - timedelta(days=30)
         ).isoformat(timespec="seconds")
@@ -398,6 +777,31 @@ def init_db() -> None:
     finally:
         connection.close()
 
+
+
+
+@contextmanager
+def transaction(connection):
+    """Agrupa varias escrituras. En SQLite usa BEGIN IMMEDIATE si está disponible."""
+    started = False
+    try:
+        connection.commit()
+    except Exception:
+        pass
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        started = True
+    except Exception:
+        started = False
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        try:
+            connection.rollback()
+        except Exception:
+            pass
+        raise
 
 def _row_to_dict(row) -> dict | None:
     if row is None:

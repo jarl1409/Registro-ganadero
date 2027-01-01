@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Editar gasto de pica' if mode == 'edit' else 'Nuevo gasto de pica' }} · Pastos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('pasture.pica_list') }}">{{ icon('arrow-left', 16) }} Pica pasto</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ 'Editar gasto' if mode == 'edit' else 'Nuevo gasto' }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Pica pasto</p>
+    <h1>{{ 'Editar gasto de pica' if mode == 'edit' else 'Nuevo gasto de pica' }}</h1>
+    <p class="lede">Un gasto puede ser directo (pagado en efectivo/transferencia), consumo de stock o una línea de compra con destino «Pica pasto».</p>
+  </div>
+</section>
+
+{% if expense and expense.origin == 'compra' %}
+<form class="card form-card form-card--wide" method="post" action="{{ url_for('pasture.pica_edit', expense_id=expense.id) }}">
+  {% if errors %}
+  <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados.</div>
+  {% endif %}
+  <div class="form-alert form-alert--small" role="status">
+    {{ icon('info', 16) }} Este gasto proviene de la compra #{{ expense.purchase_id }}. El monto y la fecha se cambian desde la factura; aquí ajustas el tipo, el porcentaje de imputación y las notas.
+  </div>
+  <div class="form-grid">
+    <div class="field">
+      <label for="pica-kind">Tipo de gasto</label>
+      <select id="pica-kind" name="kind">
+        {% for value, label in [('mantenimiento','Mantenimiento'),('gasolina','Gasolina'),('aceite','Aceite'),('otro','Otro')] %}
+        <option value="{{ value }}"{% if form.kind == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="pica-percent">% de imputación</label>
+      <input id="pica-percent" name="allocation_percent" type="number" inputmode="decimal" step="0.01" min="0.01" max="100"
+             value="{{ form.allocation_percent }}" required class="{% if errors.get('allocation_percent') %}is-invalid{% endif %}">
+      {% if errors.get('allocation_percent') %}<p class="field-error">{{ errors.allocation_percent }}</p>{% endif %}
+      <p class="field-help">Porcentaje del gasto que se reparte entre lotes. El resto no se imputa al costo de producción.</p>
+    </div>
+  </div>
+  <div class="field">
+    <label for="pica-purchase-amount">Monto de la compra</label>
+    <input id="pica-purchase-amount" type="text" value="{{ expense.amount|num(2) }}" disabled>
+  </div>
+  <div class="field">
+    <label for="pica-notes">Notas <span class="field-optional">opcional</span></label>
+    <textarea id="pica-notes" name="notes" rows="2" maxlength="500">{{ form.notes }}</textarea>
+  </div>
+  <div class="field">
+    <label for="pica-operator">Operador</label>
+    <input id="pica-operator" name="operator" type="text" maxlength="120" value="{{ form.operator }}" data-operator-autofill autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="pica-reason">Motivo de corrección <span class="field-optional">opcional, obligatorio en periodo cerrado</span></label>
+    <input id="pica-reason" name="correction_reason" type="text" maxlength="300" value="{{ form.correction_reason }}"
+           class="{% if errors.get('correction_reason') %}is-invalid{% endif %}">
+    {% if errors.get('correction_reason') %}<p class="field-error">{{ errors.correction_reason }}</p>{% endif %}
+  </div>
+  <div class="form-actions">
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} Guardar cambios</button>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.pica_list') }}">Cancelar</a>
+  </div>
+</form>
+{% else %}
+<form class="card form-card form-card--wide" method="post" data-pica-form
+      action="{{ url_for('pasture.pica_edit', expense_id=expense.id) if mode == 'edit' and expense else url_for('pasture.pica_new') }}">
+  {% if errors %}
+  <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados.{% if errors.get('_form') %} {{ errors.get('_form') }}{% endif %}</div>
+  {% endif %}
+
+  <div class="form-grid">
+    <div class="field">
+      <label for="pica-date">Fecha <span class="req" aria-hidden="true">*</span></label>
+      <input id="pica-date" name="date" type="date" max="{{ today_iso }}" value="{{ form.date|fecha_iso }}" required
+             class="{% if errors.get('date') %}is-invalid{% endif %}">
+      {% if errors.get('date') %}<p class="field-error">{{ errors.date }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="pica-kind">Tipo de gasto</label>
+      <select id="pica-kind" name="kind">
+        {% for value, label in [('mantenimiento','Mantenimiento'),('gasolina','Gasolina'),('aceite','Aceite'),('otro','Otro')] %}
+        <option value="{{ value }}"{% if form.kind == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="pica-origin">Origen</label>
+      <select id="pica-origin" name="origin" data-pica-origin>
+        <option value="directo"{% if form.origin == 'directo' %} selected{% endif %}>Directo (efectivo / transferencia)</option>
+        <option value="stock"{% if form.origin == 'stock' %} selected{% endif %}>Consumo de stock</option>
+      </select>
+      <p class="field-help">Las compras con destino Pica pasto se registran desde Compras.</p>
+    </div>
+    <div class="field">
+      <label for="pica-percent">% de imputación</label>
+      <input id="pica-percent" name="allocation_percent" type="number" inputmode="decimal" step="0.01" min="0.01" max="100"
+             value="{{ form.allocation_percent }}" required class="{% if errors.get('allocation_percent') %}is-invalid{% endif %}">
+      {% if errors.get('allocation_percent') %}<p class="field-error">{{ errors.allocation_percent }}</p>{% endif %}
+      <p class="field-help">Porcentaje del gasto que se reparte entre lotes. El resto no se imputa al costo de producción.</p>
+    </div>
+  </div>
+
+  <div class="pica-origin-block" data-pica-direct>
+    <div class="field">
+      <label for="pica-amount">Monto <span class="req" aria-hidden="true">*</span></label>
+      <input id="pica-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0.01"
+             value="{{ form.amount }}" class="{% if errors.get('amount') %}is-invalid{% endif %}">
+      {% if errors.get('amount') %}<p class="field-error">{{ errors.amount }}</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="pica-origin-block" data-pica-stock>
+    <div class="form-grid">
+      <div class="field">
+        <label for="pica-supply">Insumo del stock <span class="req" aria-hidden="true">*</span></label>
+        <select id="pica-supply" name="supply_id" data-pica-supply class="{% if errors.get('supply_id') %}is-invalid{% endif %}">
+          <option value="">Elige un insumo…</option>
+          {% for item in catalog %}
+          <option value="{{ item.id }}" data-stock="{{ item.stock }}" data-cost="{{ item.avg_cost if item.avg_cost is not none and item.avg_cost > 0 else (item.reference_cost if item.reference_cost is not none and item.reference_cost > 0 else '') }}"
+                  {% if form.supply_id|string == item.id|string %} selected{% endif %}>
+            {{ item.name }} ({{ item.unit }}) · stock {{ item.stock|cantidad }}
+          </option>
+          {% endfor %}
+        </select>
+        {% if errors.get('supply_id') %}<p class="field-error">{{ errors.supply_id }}</p>{% endif %}
+      </div>
+      <div class="field">
+        <label for="pica-quantity">Cantidad consumida <span class="req" aria-hidden="true">*</span></label>
+        <input id="pica-quantity" name="supply_quantity" type="number" inputmode="decimal" step="0.0001" min="0.0001"
+               value="{{ form.supply_quantity }}" data-pica-quantity class="{% if errors.get('supply_quantity') %}is-invalid{% endif %}">
+        {% if errors.get('supply_quantity') %}<p class="field-error">{{ errors.supply_quantity }}</p>{% endif %}
+      </div>
+      <div class="field">
+        <label for="pica-unit-cost">Costo unitario <span class="field-optional">opcional, usa el promedio</span></label>
+        <input id="pica-unit-cost" name="unit_cost" type="number" inputmode="decimal" step="0.0001" min="0.0001"
+               value="{{ form.unit_cost }}" data-pica-unit-cost class="{% if errors.get('unit_cost') %}is-invalid{% endif %}">
+        {% if errors.get('unit_cost') %}<p class="field-error">{{ errors.unit_cost }}</p>{% endif %}
+        <p class="field-help" data-pica-cost-help>Se usa el costo promedio actual del stock; si no hay, la última compra.</p>
+      </div>
+    </div>
+    <p class="field-help">Consumo calculado: <strong data-pica-computed>0,00</strong></p>
+    <label class="check-line" for="pica-allow-negative">
+      <input id="pica-allow-negative" type="checkbox" name="allow_negative" value="1"{% if form.allow_negative %} checked{% endif %}>
+      <span>Confirmo que quiero continuar aunque el stock quede negativo</span>
+    </label>
+  </div>
+
+  <div class="field">
+    <label for="pica-notes">Notas <span class="field-optional">opcional</span></label>
+    <textarea id="pica-notes" name="notes" rows="2" maxlength="500">{{ form.notes }}</textarea>
+  </div>
+  <div class="field">
+    <label for="pica-operator">Operador</label>
+    <input id="pica-operator" name="operator" type="text" maxlength="120" value="{{ form.operator }}" data-operator-autofill autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="pica-reason">Motivo de corrección <span class="field-optional">opcional, obligatorio en periodo cerrado</span></label>
+    <input id="pica-reason" name="correction_reason" type="text" maxlength="300" value="{{ form.correction_reason }}"
+           class="{% if errors.get('correction_reason') %}is-invalid{% endif %}">
+    {% if errors.get('correction_reason') %}<p class="field-error">{{ errors.correction_reason }}</p>{% endif %}
+  </div>
+  <div class="form-actions">
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar gasto' }}</button>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.pica_list') }}">Cancelar</a>
+  </div>
+</form>
+<div id="pasture-catalog" data-catalogo="{{ catalog_json|forceescape }}" hidden></div>
+{% endif %}
+{% endblock %}

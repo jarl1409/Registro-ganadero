@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Reporte mensual · Pastos{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Costos de producción</p>
+    <h1>Reporte mensual</h1>
+    <p class="lede">{{ report.label }} · Compras de pasto, salidas, cercas y pica. Cada egreso aparece una sola vez; el consumo de stock se muestra como costo, no como caja.</p>
+  </div>
+  <div class="page-head__actions">
+    {% set export_month = filters.month if filters.month else (month if not filters.desde and not filters.hasta else '') %}
+    <a class="btn btn--ghost" href="{{ url_for('pasture.report_monthly_csv', month=export_month, desde=filters.desde, hasta=filters.hasta) }}">{{ icon('download', 18) }} Exportar CSV</a>
+    <button class="btn btn--ghost" type="button" data-print-report>{{ icon('list', 18) }} Imprimir / PDF</button>
+  </div>
+</section>
+
+{% include "_pasture_tabs.html" %}
+
+<section class="card no-print">
+  <form class="filter-bar" method="get" action="{{ url_for('pasture.report_monthly') }}">
+    <div class="field">
+      <label for="report-month">Mes</label>
+      <input id="report-month" name="month" type="month" value="{{ filters.month or (month if not filters.desde and not filters.hasta else '') }}">
+    </div>
+    <div class="field">
+      <label for="report-desde">Desde</label>
+      <input id="report-desde" name="desde" type="date" value="{{ filters.desde|fecha_iso }}">
+    </div>
+    <div class="field">
+      <label for="report-hasta">Hasta</label>
+      <input id="report-hasta" name="hasta" type="date" value="{{ filters.hasta|fecha_iso }}">
+    </div>
+    <div class="filter-bar__actions">
+      <button class="btn btn--soft btn--small" type="submit">Aplicar</button>
+      <a class="btn btn--ghost btn--small" href="{{ url_for('pasture.report_monthly') }}">Mes actual</a>
+    </div>
+    <p class="filter-bar__note">Si llenas Desde/Hasta se usa el rango y se ignora el mes.</p>
+  </form>
+</section>
+
+{% if report.closed %}
+<div class="form-alert no-print" role="status">
+  {{ icon('alert', 18) }} Periodo {{ report.month }} cerrado. Para corregir registros necesitas escribir un motivo; también puedes reabrirlo con motivo desde aquí.
+</div>
+{% endif %}
+
+<section class="stats-grid">
+  <article class="stat-card">
+    <div class="stat-card__top"><span class="stat-card__label">Compras de pasto</span><span class="stat-card__icon stat-card__icon--aqua">{{ icon('tag', 20) }}</span></div>
+    <p class="stat-card__value">{{ report.purchases_pasto|num(2) }}</p>
+    <p class="stat-card__foot">Líneas de compra con destino Pasto</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top"><span class="stat-card__label">Salidas / egresos</span><span class="stat-card__icon stat-card__icon--amber">{{ icon('list', 20) }}</span></div>
+    <p class="stat-card__value">{{ report.salidas|num(2) }}</p>
+    <p class="stat-card__foot">Salidas y otros egresos manuales</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top"><span class="stat-card__label">Cercas</span><span class="stat-card__icon stat-card__icon--lagoon">{{ icon('list', 20) }}</span></div>
+    <p class="stat-card__value">{{ report.cercas|num(2) }}</p>
+    <p class="stat-card__foot">Compras y egresos de cercas</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top"><span class="stat-card__label">Pica pasto (caja)</span><span class="stat-card__icon stat-card__icon--rust">{{ icon('tag', 20) }}</span></div>
+    <p class="stat-card__value">{{ report.pica_cash|num(2) }}</p>
+    <p class="stat-card__foot">Directo + compras; stock aparte: {{ report.pica_stock_cost|num(2) }}</p>
+  </article>
+</section>
+
+<section class="card report-total">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Resumen</p>
+      <h2>Total de egresos del periodo</h2>
+      <p class="card-sub">Compras de pasto + salidas/egresos + cercas + pica de caja. Sin doble conteo.</p>
+    </div>
+    <strong class="report-total__value">{{ report.total_egresos|num(2) }}</strong>
+  </div>
+  <div class="pasture-summary-chips">
+    {% for key, value in report.purchases_by_center.items() %}
+    <span class="chip chip--neutral">{{ {'pasto':'Pasto','pica':'Pica pasto','cercas':'Cercas','general':'General'}.get(key, key) }}: {{ value|num(2) }}</span>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <div><p class="eyebrow">Compras</p><h2>Compras de insumos para pasto</h2></div>
+    <span class="chip chip--neutral">{{ report.pasture_purchases|length }} línea{{ 's' if report.pasture_purchases|length != 1 }}</span>
+  </div>
+  {% if report.pasture_purchases %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Fecha</th><th>Proveedor</th><th>Factura</th><th>Insumo</th><th class="record-table__number">Monto</th></tr></thead>
+      <tbody>
+        {% for item in report.pasture_purchases %}
+        <tr>
+          <td>{{ item.purchase_date|fecha }}</td>
+          <td>{{ item.supplier or '—' }}</td>
+          <td>{% if item.purchase_id %}<a href="{{ url_for('purchase_detail', purchase_id=item.purchase_id) }}">{{ item.invoice_number or ('#' ~ item.purchase_id) }}</a>{% else %}—{% endif %}</td>
+          <td>{{ item.supply_name }} · {{ item.base_quantity|num(2) }} {{ item.supply_unit }}</td>
+          <td class="record-table__number">{{ item.line_cost|num(2) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Sin compras de pasto en el periodo</h3></div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <div><p class="eyebrow">Egresos</p><h2>Salidas y egresos manuales</h2></div>
+  </div>
+  {% if report.finance_rows %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Operador</th><th class="record-table__number">Monto</th></tr></thead>
+      <tbody>
+        {% for row in report.finance_rows %}
+        <tr>
+          <td>{{ row.date|fecha }}</td>
+          <td>{{ {'salida':'Salida','cercas':'Cercas','otro':'Otro'}.get(row.category, row.category) }}</td>
+          <td>{{ row.description }}{% if row.notes %}<div class="cell-sub">{{ row.notes }}</div>{% endif %}</td>
+          <td>{{ row.operator }}</td>
+          <td class="record-table__number">{{ row.amount|num(2) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Sin salidas ni egresos manuales en el periodo</h3></div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <div><p class="eyebrow">Pica pasto</p><h2>Gastos de pica del periodo</h2></div>
+    <a class="btn btn--small btn--ghost no-print" href="{{ url_for('pasture.pica_list', month=month) }}">Ver prorrateo</a>
+  </div>
+  {% if report.pending_pica %}
+  <div class="form-alert form-alert--small" role="status">
+    {{ icon('alert', 16) }} Hay {{ report.pending_pica|length }} gasto(s) de pica pendientes de prorrateo en este periodo.
+  </div>
+  {% endif %}
+  {% if report.pica_rows %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Fecha</th><th>Origen</th><th>Tipo</th><th>Periodo de prorrateo</th><th class="record-table__number">Monto / costo</th></tr></thead>
+      <tbody>
+        {% for row in report.pica_rows %}
+        <tr>
+          <td>{{ row.date|fecha }}</td>
+          <td>{{ {'directo':'Directo','compra':'Compra','stock':'Stock'}.get(row.origin, row.origin) }}</td>
+          <td>{{ {'mantenimiento':'Mantenimiento','gasolina':'Gasolina','aceite':'Aceite','otro':'Otro'}.get(row.kind, row.kind) }}</td>
+          <td>{{ row.allocation_period }}</td>
+          <td class="record-table__number">{{ row.amount|num(2) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Sin gastos de pica en el periodo</h3></div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Producto físico</p>
+      <h2>Entradas de producto</h2>
+      <p class="card-sub">Cantidades, no montos. Se reportan aparte de los egresos.</p>
+    </div>
+    <div class="pasture-summary-chips">
+      {% for total in report.inflow_totals %}
+      <span class="chip chip--neutral">{{ total.quantity|num(2) }} {{ total.unit }} · {{ total.count }} registro{{ 's' if total.count != 1 }}</span>
+      {% else %}
+      <span class="chip chip--neutral">Sin entradas</span>
+      {% endfor %}
+    </div>
+  </div>
+  {% if report.inflows %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Fecha</th><th>Producto</th><th class="record-table__number">Cantidad</th><th>Lote</th><th>Notas</th></tr></thead>
+      <tbody>
+        {% for row in report.inflows %}
+        <tr>
+          <td>{{ row.date|fecha }}</td>
+          <td>{{ row.product }}</td>
+          <td class="record-table__number">{{ row.quantity|num(2) }} {{ row.unit }}</td>
+          <td>{{ row.lot_name or '—' }}</td>
+          <td>{{ row.notes or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Sin entradas de producto en el periodo</h3></div>
+  {% endif %}
+</section>
+
+{% if can_close %}
+<section class="card no-print" aria-labelledby="titulo-cierre">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Control</p>
+      <h2 id="titulo-cierre">Cierre del periodo {{ month }}</h2>
+      <p class="card-sub">{% if report.closed %}El periodo está cerrado: las correcciones exigen motivo y quedan auditadas.{% else %}Cerrar el periodo es un bloqueo suave: avisa y exige motivo para correcciones posteriores.{% endif %}</p>
+    </div>
+    <span class="chip chip--{{ 'overdue' if report.closed else 'neutral' }}">{{ 'Cerrado' if report.closed else 'Abierto' }}</span>
+  </div>
+  {% if report.closed %}
+  <form method="post" action="{{ url_for('pasture.period_reopen') }}" class="form-grid form-grid--inline" data-confirm="¿Reabrir el periodo? Quedará registrado en auditoría.">
+    <input type="hidden" name="period" value="{{ month }}">
+    <div class="field">
+      <label for="reopen-reason">Motivo para reabrir <span class="req" aria-hidden="true">*</span></label>
+      <input id="reopen-reason" name="correction_reason" type="text" maxlength="300" required placeholder="Ej.: factura pendiente de carga">
+    </div>
+    <div class="field">
+      <label for="reopen-operator">Operador</label>
+      <input id="reopen-operator" name="operator" type="text" maxlength="120" value="" data-operator-autofill autocomplete="off">
+    </div>
+    <div class="form-actions"><button class="btn btn--ghost" type="submit">Reabrir periodo</button></div>
+  </form>
+  {% else %}
+  <form method="post" action="{{ url_for('pasture.period_close') }}" class="form-grid form-grid--inline">
+    <input type="hidden" name="period" value="{{ month }}">
+    <div class="field">
+      <label for="close-reason">Motivo / nota de cierre <span class="field-optional">opcional</span></label>
+      <input id="close-reason" name="correction_reason" type="text" maxlength="300" placeholder="Ej.: mes conciliado">
+    </div>
+    <div class="field">
+      <label for="close-operator">Operador</label>
+      <input id="close-operator" name="operator" type="text" maxlength="120" value="" data-operator-autofill autocomplete="off">
+    </div>
+    <div class="form-actions"><button class="btn btn--primary" type="submit">Cerrar periodo</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ 'Editar egreso' if mode == 'edit' else 'Nuevo egreso' }} · Pastos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('pasture.finance_list') }}">{{ icon('arrow-left', 16) }} Finanzas del pasto</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ 'Editar egreso' if mode == 'edit' else 'Nuevo egreso' }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Egresos del pasto</p>
+    <h1>{{ 'Editar egreso' if mode == 'edit' else 'Nuevo egreso manual' }}</h1>
+    <p class="lede">Registra salidas de dinero no ligadas a compras de insumos (por ejemplo jornales, transporte o cercas). Cada egreso aparece una sola vez en el reporte mensual.</p>
+  </div>
+</section>
+
+<form class="card form-card form-card--wide" method="post"
+      action="{{ url_for('pasture.finance_edit', movement_id=movement.id) if mode == 'edit' and movement else url_for('pasture.finance_new') }}">
+  {% if errors %}
+  <div class="form-alert" role="alert">{{ icon('alert', 18) }} Revisa los campos marcados.</div>
+  {% endif %}
+  <div class="form-grid">
+    <div class="field">
+      <label for="finance-date">Fecha <span class="req" aria-hidden="true">*</span></label>
+      <input id="finance-date" name="date" type="date" max="{{ today_iso }}" value="{{ form.date|fecha_iso }}" required
+             class="{% if errors.get('date') %}is-invalid{% endif %}">
+      {% if errors.get('date') %}<p class="field-error">{{ errors.date }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="finance-category">Categoría</label>
+      <select id="finance-category" name="category">
+        {% for value in categories %}
+        <option value="{{ value }}"{% if form.category == value %} selected{% endif %}>{{ {'salida':'Salida','cercas':'Cercas','otro':'Otro'}.get(value, value) }}</option>
+        {% endfor %}
+      </select>
+      <p class="field-help">Cercas queda separado para el reporte mensual y no entra al costo por kg v1.</p>
+    </div>
+  </div>
+  <div class="form-grid">
+    <div class="field">
+      <label for="finance-amount">Monto <span class="req" aria-hidden="true">*</span></label>
+      <input id="finance-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0.01"
+             value="{{ form.amount }}" required class="{% if errors.get('amount') %}is-invalid{% endif %}">
+      {% if errors.get('amount') %}<p class="field-error">{{ errors.amount }}</p>{% endif %}
+    </div>
+    <div class="field">
+      <label for="finance-description">Descripción <span class="req" aria-hidden="true">*</span></label>
+      <input id="finance-description" name="description" type="text" maxlength="300" value="{{ form.description }}" required
+             class="{% if errors.get('description') %}is-invalid{% endif %}">
+      {% if errors.get('description') %}<p class="field-error">{{ errors.description }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="field">
+    <label for="finance-notes">Notas <span class="field-optional">opcional</span></label>
+    <textarea id="finance-notes" name="notes" rows="2" maxlength="500">{{ form.notes }}</textarea>
+  </div>
+  <div class="form-grid">
+    <div class="field">
+      <label for="finance-operator">Operador</label>
+      <input id="finance-operator" name="operator" type="text" maxlength="120" value="{{ form.operator }}" data-operator-autofill autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="finance-reason">Motivo de corrección <span class="field-optional">opcional, obligatorio en periodo cerrado</span></label>
+      <input id="finance-reason" name="correction_reason" type="text" maxlength="300" value="{{ form.correction_reason }}"
+             class="{% if errors.get('correction_reason') %}is-invalid{% endif %}">
+      {% if errors.get('correction_reason') %}<p class="field-error">{{ errors.correction_reason }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="form-actions">
+    <button class="btn btn--primary" type="submit">{{ icon('check-plain', 18) }} {{ 'Guardar cambios' if mode == 'edit' else 'Registrar egreso' }}</button>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.finance_list') }}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

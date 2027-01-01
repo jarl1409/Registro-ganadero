@@ -27,6 +27,8 @@ from flask import (
 
 import db
 import domain
+import pasture
+import pasture_web
 import storage
 
 NOTICES_OK = {
@@ -51,6 +53,28 @@ NOTICES_OK = {
     "compra_creada": "Compra registrada; el stock y los costos se actualizaron.",
     "compra_actualizada": "Compra actualizada; el stock y los costos se recalcularon.",
     "compra_eliminada": "Compra eliminada; el stock se revirtió.",
+    "lote_creado": "Lote creado.",
+    "lote_actualizado": "Lote actualizado.",
+    "lote_archivado": "Lote archivado.",
+    "lote_reactivado": "Lote reactivado.",
+    "corte_creado": "Corte registrado y ciclo actualizado.",
+    "corte_actualizado": "Corte actualizado.",
+    "corte_eliminado": "Corte eliminado.",
+    "aplicacion_creada": "Aplicación registrada y stock descontado.",
+    "aplicacion_actualizada": "Aplicación actualizada y stock recalculado.",
+    "aplicacion_revertida": "Aplicación revertida y stock restaurado.",
+    "pica_creado": "Gasto de pica pasto registrado.",
+    "pica_actualizado": "Gasto de pica pasto actualizado.",
+    "pica_eliminado": "Gasto de pica pasto eliminado.",
+    "pica_pendientes_distribuidos": "Gastos pendientes distribuidos en el periodo.",
+    "egreso_creado": "Egreso registrado.",
+    "egreso_actualizado": "Egreso actualizado.",
+    "egreso_eliminado": "Egreso eliminado.",
+    "ingreso_creado": "Entrada de producto registrada.",
+    "ingreso_actualizado": "Entrada de producto actualizada.",
+    "ingreso_eliminado": "Entrada de producto eliminada.",
+    "periodo_cerrado": "Periodo cerrado.",
+    "periodo_reabierto": "Periodo reabierto.",
 }
 
 NOTICES_ERROR = {
@@ -63,6 +87,14 @@ NOTICES_ERROR.update(
         "insumo_con_movimientos": "No se puede eliminar un insumo con movimientos o compras asociadas.",
         "movimiento_protegido": "Ese movimiento se gestiona desde su vacunación o compra de origen.",
         "compra_stock_negativo": "No se eliminó la compra porque el stock quedaría negativo en algún insumo. Ajusta primero el stock.",
+        "periodo_cerrado": "El periodo está cerrado. Reábrelo con un motivo desde el reporte mensual o registra la corrección con un motivo.",
+        "periodo_motivo_requerido": "Indica un motivo para reabrir el periodo.",
+        "periodo_invalido": "Periodo no válido.",
+        "pica_compra_protegida": "Este gasto de pica proviene de una compra: edítalo o elimínalo desde la factura.",
+        "pica_periodo_sin_kg": "El periodo elegido no tiene kg cortados; elige un mes con producción para prorratear.",
+        "pica_sin_pendientes": "No hay gastos pendientes anteriores a ese periodo para distribuir.",
+        "aplicacion_revertida": "La aplicación ya está revertida o no admite esa acción.",
+        "motivo_requerido": "Indica un motivo para eliminar, revertir o corregir este registro.",
     }
 )
 
@@ -625,7 +657,19 @@ def _default_purchase_form() -> dict:
         "total": "",
         "notes": "",
         "photo_url": "",
+        "operator": "",
+        "correction_reason": "",
     }
+
+
+def _purchase_actor() -> str:
+    return pasture.clean_actor(request.form.get("operator", ""))
+
+
+def _purchase_reason() -> str:
+    return domain.clean_line(
+        request.form.get("correction_reason") or request.form.get("reason") or "", 300
+    )
 
 
 def _default_purchase_line() -> dict:
@@ -638,6 +682,7 @@ def _default_purchase_line() -> dict:
         "new_category": "Medicina",
         "new_unit": "ml",
         "is_new": False,
+        "cost_center": "",
     }
 
 
@@ -650,6 +695,7 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
     new_names = form.getlist("line_new_name")
     new_categories = form.getlist("line_new_category")
     new_units = form.getlist("line_new_unit")
+    cost_centers = form.getlist("line_cost_center")
     count = max(
         len(headers),
         len(presentations),
@@ -658,6 +704,7 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
         len(new_names),
         len(new_categories),
         len(new_units),
+        len(cost_centers),
     )
     supplies = db.fetch_all(conn, "SELECT * FROM supplies")
     supply_by_id = {row["id"]: row for row in supplies}
@@ -681,6 +728,7 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
         new_name = domain.clean_line(value(new_names), 120)
         new_category = domain.clean_line(value(new_categories), 20) or "Medicina"
         new_unit = domain.clean_line(value(new_units), 10) or "ml"
+        cost_center_raw = domain.clean_line(value(cost_centers), 20)
         is_new = supply_raw == "__new__" or (not supply_raw and bool(new_name))
         completely_empty = not any(
             [supply_raw, presentation_raw, quantity_raw, cost_raw, new_name]
@@ -700,9 +748,11 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
             "supply_unit": "",
             "presentation_name": "",
             "unit_factor": 1.0,
+            "cost_center": cost_center_raw if cost_center_raw in pasture.COST_CENTERS else "",
         }
         line_errors: dict[str, str] = {}
         supply_data = None
+        category_for_center = ""
         if is_new:
             if not new_name:
                 line_errors["supply_id"] = "Escribe el nombre del insumo nuevo."
@@ -730,6 +780,7 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
                     "category": new_category,
                     "unit": new_unit,
                 }
+                category_for_center = new_category
         else:
             if not supply_raw.isdigit() or int(supply_raw) not in supply_by_id:
                 line_errors["supply_id"] = "Selecciona un insumo válido."
@@ -738,6 +789,7 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
                 line["supply_id"] = supply["id"]
                 line["supply_name"] = supply["name"]
                 line["supply_unit"] = supply["unit"]
+                category_for_center = supply["category"]
                 if presentation_raw:
                     if not presentation_raw.isdigit():
                         line_errors["presentation_id"] = "Presentación no válida."
@@ -751,6 +803,8 @@ def _purchase_lines_from_form(conn, form) -> tuple[list[dict], dict, dict]:
                             line["unit_factor"] = float(presentation["factor"])
                 else:
                     line["presentation_id"] = ""
+        if not line["cost_center"]:
+            line["cost_center"] = "pasto" if category_for_center == "Fertilizante" else "general"
         quantity = domain.parse_supply_number(quantity_raw)
         if quantity is None:
             line_errors["quantity"] = "Cantidad mayor que 0."
@@ -912,8 +966,8 @@ def _save_purchase_lines(
             INSERT INTO purchase_items
                 (purchase_id, supply_id, presentation_id, presentation_name,
                  quantity, unit_factor, base_quantity, unit_cost, line_cost,
-                 created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 cost_center, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 purchase_id,
@@ -925,6 +979,7 @@ def _save_purchase_lines(
                 line["base_quantity"],
                 line["unit_cost"],
                 line["line_cost"],
+                line.get("cost_center") or "general",
                 timestamp,
                 timestamp,
             ),
@@ -2016,6 +2071,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             activity=activity,
             herd_summary=herd_summary,
             low_stock_supplies=_low_stock_supplies(conn),
+            upcoming_cuts=pasture.upcoming_cuts(conn, limit=6),
         )
 
     # ------------------------------------------------------------------
@@ -3452,6 +3508,11 @@ def create_app(test_config: dict | None = None) -> Flask:
                     "no coincide con el total de la factura "
                     f"({domain.format_number(header['total'], 2)})."
                 )
+        purchase_reason = _purchase_reason()
+        if header["date"]:
+            closed_error = pasture.ensure_periods_allowed(conn, [header["date"]], purchase_reason)
+            if closed_error:
+                errors["correction_reason"] = closed_error
         form_view = {
             "date": header["date"] or domain.clean_line(request.form.get("date"), 20),
             "supplier": header["supplier"],
@@ -3459,6 +3520,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             "total": header["total_raw"] if header["total_raw"] else (str(computed_total) if computed_total else ""),
             "notes": header["notes"],
             "photo_url": "",
+            "operator": request.form.get("operator", ""),
+            "correction_reason": request.form.get("correction_reason", ""),
         }
         if errors:
             return (
@@ -3528,6 +3591,16 @@ def create_app(test_config: dict | None = None) -> Flask:
             header["supplier"],
             timestamp,
         )
+        pasture.sync_purchase_pica(
+            conn, purchase_id, header["date"], header["supplier"], header["invoice_number"]
+        )
+        pasture.audit(
+            conn, "purchase", purchase_id, "create", _purchase_actor(), purchase_reason,
+            after={"date": header["date"], "supplier": header["supplier"],
+                   "total": header["total"], "lines": len(lines),
+                   "cost_centers": [line.get("cost_center") for line in lines]},
+        )
+        conn.commit()
         return redirect(url_for("purchase_detail", purchase_id=purchase_id, ok="compra_creada"))
 
     def _purchase_lines_from_items(conn, purchase_id: int) -> list[dict]:
@@ -3547,6 +3620,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                     "supply_unit": item["supply_unit"],
                     "presentation_name": item.get("presentation_name") or "",
                     "unit_factor": item.get("unit_factor") or 1.0,
+                    "cost_center": item.get("cost_center") or "general",
                     "supply_data": None,
                 }
             )
@@ -3577,6 +3651,8 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "total": domain.format_quantity(purchase["total"]),
                 "notes": purchase["notes"],
                 "photo_url": purchase.get("photo_url") or "",
+                "operator": "",
+                "correction_reason": "",
             }
             return render_template(
                 "compra_form.html",
@@ -3614,6 +3690,12 @@ def create_app(test_config: dict | None = None) -> Flask:
                     "no coincide con el total de la factura "
                     f"({domain.format_number(header['total'], 2)})."
                 )
+        purchase_reason = _purchase_reason()
+        closed_error = pasture.ensure_periods_allowed(
+            conn, [purchase["date"], header["date"]], purchase_reason
+        )
+        if closed_error:
+            errors["correction_reason"] = closed_error
         form_view = {
             "date": header["date"] or domain.clean_line(request.form.get("date"), 20),
             "supplier": header["supplier"],
@@ -3621,6 +3703,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             "total": header["total_raw"] if header["total_raw"] else (str(computed_total) if computed_total else ""),
             "notes": header["notes"],
             "photo_url": purchase.get("photo_url") or "",
+            "operator": request.form.get("operator", ""),
+            "correction_reason": request.form.get("correction_reason", ""),
         }
         if errors:
             return (
@@ -3709,6 +3793,8 @@ def create_app(test_config: dict | None = None) -> Flask:
                 purchase_id,
             ),
         )
+        old_pica_periods = pasture.clear_purchase_pica(conn, purchase_id)
+        conn.commit()
         db.execute_write(
             conn, "DELETE FROM supply_movements WHERE purchase_id = ?", (purchase_id,)
         )
@@ -3723,6 +3809,19 @@ def create_app(test_config: dict | None = None) -> Flask:
             header["supplier"],
             timestamp,
         )
+        pasture.sync_purchase_pica(
+            conn, purchase_id, header["date"], header["supplier"], header["invoice_number"]
+        )
+        pasture.recalculate_pica_periods(conn, old_pica_periods)
+        pasture.audit(
+            conn, "purchase", purchase_id, "update", _purchase_actor(), purchase_reason,
+            before={"date": purchase["date"], "supplier": purchase["supplier"],
+                    "total": purchase["total"], "invoice_number": purchase["invoice_number"]},
+            after={"date": header["date"], "supplier": header["supplier"],
+                   "total": header["total"], "invoice_number": header["invoice_number"],
+                   "cost_centers": [line.get("cost_center") for line in lines]},
+        )
+        conn.commit()
         if old_photo and old_photo != new_photo:
             storage.delete_photo(old_photo)
         return redirect(url_for("purchase_detail", purchase_id=purchase_id, ok="compra_actualizada"))
@@ -3731,10 +3830,20 @@ def create_app(test_config: dict | None = None) -> Flask:
     def purchase_delete(purchase_id: int):
         conn = _request_db()
         purchase = _purchase_or_404(conn, purchase_id)
+        purchase_reason = _purchase_reason()
+        closed_error = pasture.ensure_periods_allowed(
+            conn, [purchase["date"]], purchase_reason
+        )
+        if closed_error:
+            return redirect(
+                url_for("purchase_detail", purchase_id=purchase_id, error="periodo_cerrado")
+            )
         if _purchase_change_negatives(conn, purchase_id, None):
             return redirect(
                 url_for("purchase_detail", purchase_id=purchase_id, error="compra_stock_negativo")
             )
+        old_pica_periods = pasture.clear_purchase_pica(conn, purchase_id)
+        conn.commit()
         db.execute_write(
             conn, "DELETE FROM supply_movements WHERE purchase_id = ?", (purchase_id,)
         )
@@ -3742,6 +3851,13 @@ def create_app(test_config: dict | None = None) -> Flask:
             conn, "DELETE FROM purchase_items WHERE purchase_id = ?", (purchase_id,)
         )
         db.execute_write(conn, "DELETE FROM purchases WHERE id = ?", (purchase_id,))
+        pasture.recalculate_pica_periods(conn, old_pica_periods)
+        pasture.audit(
+            conn, "purchase", purchase_id, "delete", _purchase_actor(), purchase_reason,
+            before={"date": purchase["date"], "supplier": purchase["supplier"],
+                    "total": purchase["total"], "invoice_number": purchase["invoice_number"]},
+        )
+        conn.commit()
         if purchase.get("photo_url"):
             storage.delete_photo(purchase["photo_url"])
         return redirect(url_for("compras", ok="compra_eliminada"))
@@ -4065,5 +4181,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.get("/favicon.ico")
     def favicon():
         return redirect(url_for("static", filename="favicon.svg"))
+
+    app.register_blueprint(pasture_web.bp)
 
     return app

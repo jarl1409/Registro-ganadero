@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Aplicaciones · Pastos{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Costos de producción</p>
+    <h1>Aplicaciones de insumos</h1>
+    <p class="lede">Fertilizantes y otros insumos aplicados por lote. Cada aplicación descuenta stock y entra al costo del ciclo que cierra con el próximo corte.</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--primary" href="{{ url_for('pasture.application_new') }}">{{ icon('plus', 18) }} Nueva aplicación</a>
+  </div>
+</section>
+
+{% include "_pasture_tabs.html" %}
+
+<section class="card">
+  {% if applications %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead>
+        <tr><th>Fecha</th><th>Lote</th><th>Insumos</th><th class="record-table__number">Costo</th><th>Estado</th><th>Acciones</th></tr>
+      </thead>
+      <tbody>
+        {% for app in applications %}
+        <tr>
+          <td>{{ app.date|fecha }}</td>
+          <td><a href="{{ url_for('pasture.lot_detail', lot_id=app.lot_id) }}"><strong>{{ app.lot_name }}</strong></a></td>
+          <td>
+            <span class="muted">{{ app.item_count }} línea{{ 's' if app.item_count != 1 }}</span>
+            {% if app.notes %}<div class="cell-sub">{{ app.notes }}</div>{% endif %}
+          </td>
+          <td class="record-table__number">{{ app.total_cost|num(2) }}</td>
+          <td>{% if app.status == 'reversed' %}<span class="chip chip--overdue">Revertida</span>{% else %}<span class="chip chip--neutral">Activa</span>{% endif %}</td>
+          <td class="record-table__actions">
+            {% if app.status == 'active' %}
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.application_edit', application_id=app.id) }}">Editar</a>
+            {% endif %}
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.lot_detail', lot_id=app.lot_id) }}">Lote</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact">
+    <h3>Sin aplicaciones registradas</h3>
+    <p>Registra la primera aplicación de insumos desde el botón superior.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

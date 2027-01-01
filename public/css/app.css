@@ -6153,3 +6153,216 @@ form.is-offline-queued {
 .record-dialog--inline .record-dialog__body {
   max-height: none;
 }
+
+/* --------------------------------------------------------------------------
+   Pastos · costos de producción
+   -------------------------------------------------------------------------- */
+
+.pasture-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 20px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.pasture-tabs .filter-tab {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pasture-tabs .filter-tab.is-active {
+  background: var(--ink);
+  color: #f2fbfb;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.filter-bar .field {
+  min-width: 150px;
+  flex: 0 1 190px;
+}
+
+.filter-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.filter-bar__note {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.pasture-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 16px;
+}
+
+.pasture-lines {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 10px;
+}
+
+.pasture-line {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.pasture-line__grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.3fr) minmax(150px, 1.1fr) minmax(105px, 0.7fr) minmax(130px, 0.9fr) minmax(150px, 1.2fr);
+  gap: 12px;
+  align-items: end;
+}
+
+.pasture-line__summary {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.pasture-line__base {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.pasture-line__summary strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.pasture-lines__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.pasture-lines__footer .field-help {
+  margin: 0;
+}
+
+.pica-origin-block {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.pica-origin-block[hidden] {
+  display: none;
+}
+
+.inline-action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.inline-action input[type="text"] {
+  width: 115px;
+  padding: 6px 8px;
+  font-size: 0.76rem;
+}
+
+.report-total {
+  display: grid;
+  gap: 6px;
+}
+
+.report-total__value {
+  color: var(--ink);
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pasture-upcoming-card {
+  margin-bottom: 18px;
+}
+
+.pasture-archive-form {
+  margin-top: 16px;
+}
+
+@media (max-width: 900px) {
+  .pasture-line__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .pasture-line__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filter-bar .field {
+    flex: 1 1 100%;
+  }
+  .pasture-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    border-radius: 12px;
+  }
+  .pasture-tabs .filter-tab {
+    white-space: nowrap;
+  }
+  .inline-action input[type="text"] {
+    width: 100%;
+  }
+}
+
+@media print {
+  .topbar,
+  .footer,
+  .no-print,
+  .pasture-tabs,
+  .notices,
+  .page-head__actions,
+  .breadcrumb {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+  .main {
+    max-width: none;
+    padding: 0;
+  }
+  .card {
+    break-inside: avoid;
+    box-shadow: none;
+    border-color: #bbb;
+  }
+  .table-wrap {
+    overflow: visible;
+  }
+}

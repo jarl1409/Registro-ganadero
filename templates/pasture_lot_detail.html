@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}{{ lot.name }} · Pastos{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+  <a href="{{ url_for('pasture.dashboard') }}">{{ icon('arrow-left', 16) }} Pastos</a>
+  <span aria-hidden="true">/</span>
+  <span>{{ lot.name }}</span>
+</div>
+
+<section class="page-head page-head--compact">
+  <div>
+    <p class="eyebrow">Lote de pasto{% if not lot.active %} · Archivado{% endif %}</p>
+    <h1>{{ lot.name }}</h1>
+    <p class="lede">{{ lot.area_m2|num(2) }} m² · {{ (lot.area_m2 / 10000)|num(3) }} ha{% if lot.notes %} · {{ lot.notes }}{% endif %}</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--primary" href="{{ url_for('pasture.cut_new', lot=lot.id) }}">{{ icon('plus', 18) }} Corte</a>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.application_new', lot=lot.id) }}">{{ icon('plus', 18) }} Aplicación</a>
+    <a class="btn btn--ghost" href="{{ url_for('pasture.lot_edit', lot_id=lot.id) }}">{{ icon('pencil', 18) }} Editar</a>
+  </div>
+</section>
+
+{% include "_pasture_tabs.html" %}
+
+<section class="stats-grid">
+  <article class="stat-card">
+    <div class="stat-card__top"><span class="stat-card__label">Último corte</span><span class="stat-card__icon stat-card__icon--aqua">{{ icon('calendar', 20) }}</span></div>
+    <p class="stat-card__value">{{ latest_cut.date|fecha if latest_cut else '—' }}</p>
+    <p class="stat-card__foot">{% if latest_cut %}{{ (latest_cut.kg_green * latest_cut.conversion_factor)|num(1) }} kg · próximo: {{ latest_cut.next_cut_date|fecha if latest_cut.next_cut_date else 'sin programar' }}{% else %}Sin cortes registrados{% endif %}</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top"><span class="stat-card__label">Insumos ciclo abierto</span><span class="stat-card__icon stat-card__icon--rust">{{ icon('tag', 20) }}</span></div>
+    <p class="stat-card__value">{{ open_summary.cost|num(2) }}</p>
+    <p class="stat-card__foot">{{ open_summary.applications }} aplicación(es) desde el último corte</p>
+  </article>
+  <article class="stat-card">
+    <div class="stat-card__top"><span class="stat-card__label">Área</span><span class="stat-card__icon stat-card__icon--lagoon">{{ icon('list', 20) }}</span></div>
+    <p class="stat-card__value">{{ (lot.area_m2 / 10000)|num(2) }} <small class="stat-card__unit">ha</small></p>
+    <p class="stat-card__foot">{{ lot.area_m2|num(2) }} m²</p>
+  </article>
+</section>
+
+<section class="card" aria-labelledby="titulo-ciclos">
+  <div class="card-head">
+    <div><p class="eyebrow">Rendimiento y costo</p><h2 id="titulo-ciclos">Ciclos de corte</h2></div>
+    <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.report_cycle', lote=lot.id) }}">Ver reporte</a>
+  </div>
+  {% if cycles %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Corte anterior</th><th>Corte actual</th><th class="record-table__number">Kg</th><th class="record-table__number">Kg/m²</th><th class="record-table__number">Insumos</th><th class="record-table__number">Pica</th><th class="record-table__number">Costo/kg</th></tr></thead>
+      <tbody>
+        {% for c in cycles %}
+        <tr>
+          <td>{{ c.previous_cut_date|fecha if c.previous_cut_date else 'Inicio' }}</td>
+          <td>{{ c.cut_date|fecha }}</td>
+          <td class="record-table__number">{{ c.kg|num(1) }}</td>
+          <td class="record-table__number">{{ c.kg_per_m2|num(3) if c.kg_per_m2 is not none else '—' }}</td>
+          <td class="record-table__number">{{ c.input_cost|num(2) }}</td>
+          <td class="record-table__number">{{ c.pica_cost|num(2) }}</td>
+          <td class="record-table__number">{{ c.cost_per_kg|num(2) if c.cost_per_kg is not none else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Sin ciclos cerrados</h3><p>Registra un corte para cerrar el primer ciclo de este lote.</p></div>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="titulo-cortes">
+  <div class="card-head">
+    <div><p class="eyebrow">Historial</p><h2 id="titulo-cortes">Cortes</h2></div>
+  </div>
+  {% if cuts %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Fecha</th><th class="record-table__number">Kg verdes</th><th class="record-table__number">Factor</th><th class="record-table__number">Kg producidos</th><th>Próximo corte</th><th>Operador</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for cut in cuts %}
+        <tr>
+          <td>{{ cut.date|fecha }}</td>
+          <td class="record-table__number">{{ cut.kg_green|num(1) }}</td>
+          <td class="record-table__number">{{ cut.conversion_factor|num(2) }}</td>
+          <td class="record-table__number">{{ cut.kg|num(1) }}</td>
+          <td>{{ cut.next_cut_date|fecha if cut.next_cut_date else '—' }}</td>
+          <td>{{ cut.operator }}</td>
+          <td class="record-table__actions">
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.cut_edit', cut_id=cut.id) }}">Editar</a>
+            <form class="inline-action" method="post" action="{{ url_for('pasture.cut_delete', cut_id=cut.id) }}" data-confirm="¿Eliminar este corte? Se recalcularán ciclos y prorrateos.">
+              <input type="hidden" name="operator" value="" data-operator-autofill>
+              <input type="text" name="correction_reason" placeholder="Motivo" required maxlength="300" aria-label="Motivo para eliminar el corte">
+              <button class="btn btn--small btn--danger" type="submit">Eliminar</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Aún no hay cortes</h3></div>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="titulo-aplicaciones-lote">
+  <div class="card-head">
+    <div><p class="eyebrow">Insumos aplicados</p><h2 id="titulo-aplicaciones-lote">Aplicaciones</h2></div>
+    <a class="btn btn--small btn--primary" href="{{ url_for('pasture.application_new', lot=lot.id) }}">{{ icon('plus', 16) }} Nueva</a>
+  </div>
+  {% if applications %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead><tr><th>Fecha</th><th>Insumos</th><th class="record-table__number">Costo</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for app in applications %}
+        <tr>
+          <td>{{ app.date|fecha }}</td>
+          <td>
+            {% for item in items_by_app.get(app.id, []) %}
+            <span class="chip chip--neutral">{{ item.supply_name }}: {{ item.quantity|cantidad }} × {{ item.presentation_factor|num(2) }} {{ item.supply_unit }} · {{ item.unit_cost|num(2) }}/{{ item.supply_unit }}</span>
+            {% endfor %}
+            {% if app.notes %}<div class="cell-sub">{{ app.notes }}</div>{% endif %}
+          </td>
+          <td class="record-table__number">{{ items_by_app.get(app.id, [])|sum(attribute='total_cost')|num(2) }}</td>
+          <td>{% if app.status == 'reversed' %}<span class="chip chip--overdue">Revertida</span>{% else %}<span class="chip chip--neutral">Activa</span>{% endif %}</td>
+          <td class="record-table__actions">
+            {% if app.status == 'active' %}
+            <a class="btn btn--small btn--ghost" href="{{ url_for('pasture.application_edit', application_id=app.id) }}">Editar</a>
+            <form class="inline-action" method="post" action="{{ url_for('pasture.application_reverse', application_id=app.id) }}" data-confirm="¿Revertir esta aplicación? Se restaurará el stock con un movimiento de reverso.">
+              <input type="hidden" name="operator" value="" data-operator-autofill>
+              <input type="text" name="correction_reason" placeholder="Motivo" required maxlength="300" aria-label="Motivo para revertir la aplicación">
+              <button class="btn btn--small btn--danger" type="submit">Revertir</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact"><h3>Sin aplicaciones registradas</h3></div>
+  {% endif %}
+</section>
+
+{% if pica_allocs %}
+<section class="card">
+  <div class="card-head"><div><p class="eyebrow">Prorrateo mensual</p><h2>Pica pasto asignado al lote</h2></div></div>
+  <div class="table-wrap"><table class="record-table"><thead><tr><th>Periodo</th><th class="record-table__number">Kg base</th><th class="record-table__number">Monto asignado</th></tr></thead><tbody>
+    {% for a in pica_allocs %}<tr><td>{{ a.period }}</td><td class="record-table__number">{{ a.kg|num(1) }}</td><td class="record-table__number">{{ a.amount|num(2) }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+{% if area_history %}
+<section class="card">
+  <div class="card-head"><div><p class="eyebrow">Historial</p><h2>Cambios de área</h2></div></div>
+  <div class="table-wrap"><table class="record-table"><thead><tr><th>Fecha</th><th class="record-table__number">Anterior m²</th><th class="record-table__number">Nuevo m²</th><th>Operador</th><th>Motivo</th></tr></thead><tbody>
+    {% for h in area_history %}<tr><td>{{ h.changed_at[:10]|fecha }}</td><td class="record-table__number">{{ h.previous_area_m2|num(2) }}</td><td class="record-table__number">{{ h.new_area_m2|num(2) }}</td><td>{{ h.actor }}</td><td>{{ h.reason or '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+<form method="post" action="{{ url_for('pasture.lot_archive', lot_id=lot.id) }}" class="pasture-archive-form inline-action" data-confirm="{{ '¿Archivar este lote? Dejará de listarse entre los activos.' if lot.active else '¿Reactivar este lote?' }}">
+  <input type="hidden" name="operator" value="" data-operator-autofill>
+  <input type="text" name="correction_reason" placeholder="Motivo (opcional)" maxlength="300" aria-label="Motivo del cambio de estado del lote">
+  <button class="btn btn--small {{ 'btn--danger' if lot.active else 'btn--primary' }}" type="submit">{{ 'Archivar lote' if lot.active else 'Reactivar lote' }}</button>
+</form>
+{% endblock %}

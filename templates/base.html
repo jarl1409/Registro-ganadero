@@ -32,6 +32,7 @@
         <a class="nav__link{% if active == 'animals' %} is-active{% endif %}" href="{{ url_for('animals_list') }}"{% if active == 'animals' %} aria-current="page"{% endif %}>Animales</a>
         <a class="nav__link{% if active == 'dosis' %} is-active{% endif %}" href="{{ url_for('doses') }}"{% if active == 'dosis' %} aria-current="page"{% endif %}>Dosis</a>
         <a class="nav__link{% if active == 'insumos' %} is-active{% endif %}" href="{{ url_for('insumos') }}"{% if active == 'insumos' %} aria-current="page"{% endif %}>Insumos</a>
+        <a class="nav__link{% if active == 'pasture' %} is-active{% endif %}" href="{{ url_for('pasture.dashboard') }}"{% if active == 'pasture' %} aria-current="page"{% endif %}>Pastos</a>
         <a class="nav__link{% if active == 'datos' %} is-active{% endif %}" href="{{ url_for('datos') }}"{% if active == 'datos' %} aria-current="page"{% endif %}>Datos</a>
         {% if edit_authenticated %}
         <form class="nav__auth-form" method="post" action="{{ url_for('edit_logout') }}">
@@ -107,6 +108,7 @@
   {% block scripts %}{% endblock %}
   <script src="{{ static_asset('js/offline.js') }}" defer></script>
   <script src="{{ static_asset('js/app.js') }}" defer></script>
+  <script src="{{ static_asset('js/pasture.js') }}" defer></script>
   <dialog class="photo-dialog" id="photo-dialog" aria-labelledby="photo-dialog-caption">
     <div class="photo-dialog__top">
       <div class="photo-dialog__zoom" role="group" aria-label="Controles de zoom de la foto">

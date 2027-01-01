@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block title %}Reporte por ciclo · Pastos{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">Costos de producción</p>
+    <h1>Reporte por ciclo</h1>
+    <p class="lede">Kg, kg/m², costo de insumos, pica prorrateado y costo por kilo de cada ciclo. Un corte con 0 kg se muestra con costo por kilo «—».</p>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--ghost" href="{{ url_for('pasture.report_cycle_csv', lote=lot_id or '', ciclo=cycle_id or '', month=filters.month, desde=filters.desde, hasta=filters.hasta) }}">{{ icon('download', 18) }} Exportar CSV</a>
+    <button class="btn btn--ghost" type="button" data-print-report>{{ icon('list', 18) }} Imprimir / PDF</button>
+  </div>
+</section>
+
+{% include "_pasture_tabs.html" %}
+
+<section class="card no-print">
+  <form class="filter-bar" method="get" action="{{ url_for('pasture.report_cycle') }}">
+    <div class="field">
+      <label for="cycle-lot">Lote</label>
+      <select id="cycle-lot" name="lote">
+        <option value="">Todos</option>
+        {% for lot in lots %}
+        <option value="{{ lot.id }}"{% if lot_id == lot.id %} selected{% endif %}>{{ lot.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="cycle-id">ID de ciclo</label>
+      <input id="cycle-id" name="ciclo" type="number" min="1" value="{{ cycle_id or '' }}" placeholder="Opcional">
+    </div>
+    <div class="field">
+      <label for="cycle-month">Mes</label>
+      <input id="cycle-month" name="month" type="month" value="{{ filters.month }}">
+    </div>
+    <div class="field">
+      <label for="cycle-desde">Desde corte</label>
+      <input id="cycle-desde" name="desde" type="date" value="{{ filters.desde|fecha_iso }}">
+    </div>
+    <div class="field">
+      <label for="cycle-hasta">Hasta corte</label>
+      <input id="cycle-hasta" name="hasta" type="date" value="{{ filters.hasta|fecha_iso }}">
+    </div>
+    <div class="filter-bar__actions">
+      <button class="btn btn--soft btn--small" type="submit">Filtrar</button>
+      <a class="btn btn--ghost btn--small" href="{{ url_for('pasture.report_cycle') }}">Limpiar</a>
+    </div>
+    <p class="filter-bar__note">Si llenas Desde/Hasta se usa el rango; el mes solo aplica cuando no hay fechas.</p>
+  </form>
+</section>
+
+{% if cycles %}
+<section class="card chart-card no-print">
+  <div class="card-head">
+    <div>
+      <p class="eyebrow">Gráfica</p>
+      <h2>Kg y costo por kg por ciclo</h2>
+      <p class="card-sub">Últimos {{ cycles[:12]|length }} ciclos del filtro actual.</p>
+    </div>
+  </div>
+  <div class="chart-wrap">
+    <canvas id="pastureCycleChart" data-chart="{{ cycles[:12]|tojson|forceescape }}" role="img"
+            aria-label="Gráfica de kg y costo por kg de los ciclos filtrados.">Gráfica de ciclos.</canvas>
+  </div>
+</section>
+{% endif %}
+
+<section class="card">
+  {% if cycles %}
+  <div class="table-wrap">
+    <table class="record-table">
+      <thead>
+        <tr>
+          <th>Lote</th><th>Corte anterior</th><th>Corte actual</th>
+          <th class="record-table__number">Kg</th><th class="record-table__number">Área m²</th>
+          <th class="record-table__number">Kg/m²</th><th class="record-table__number">Insumos</th>
+          <th class="record-table__number">Pica</th><th class="record-table__number">Costo total</th>
+          <th class="record-table__number">Costo/kg</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in cycles %}
+        <tr>
+          <td><a href="{{ url_for('pasture.lot_detail', lot_id=c.lot_id) }}"><strong>{{ c.lot_name }}</strong></a></td>
+          <td>{{ c.previous_cut_date|fecha if c.previous_cut_date else 'Inicio' }}</td>
+          <td>{{ c.cut_date|fecha }}</td>
+          <td class="record-table__number">{{ c.kg|num(1) }}</td>
+          <td class="record-table__number">{{ c.area_m2|num(2) }}</td>
+          <td class="record-table__number">{{ c.kg_per_m2|num(3) if c.kg_per_m2 is not none else '—' }}</td>
+          <td class="record-table__number">{{ c.input_cost|num(2) }}</td>
+          <td class="record-table__number">{{ c.pica_cost|num(2) }}</td>
+          <td class="record-table__number">{{ c.total_cost|num(2) }}</td>
+          <td class="record-table__number">{{ c.cost_per_kg|num(2) if c.cost_per_kg is not none else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty--compact">
+    <h3>Sin ciclos para los filtros</h3>
+    <p>Registra cortes o ajusta el rango de fechas.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ static_asset('js/chart.umd.min.js') }}" defer></script>
+{% endblock %}
