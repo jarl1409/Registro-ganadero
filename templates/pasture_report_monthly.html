@@ -8,7 +8,7 @@
   <div>
     <p class="eyebrow">Costos de producción</p>
     <h1>Reporte mensual</h1>
-    <p class="lede">{{ report.label }} · Compras de pasto, salidas, cercas y pica. Cada egreso aparece una sola vez; el consumo de stock se muestra como costo, no como caja.</p>
+    <p class="lede">{{ report.label }} · Compras de pasto, cercas y pica. El consumo de stock se muestra como costo, no como caja.</p>
   </div>
   <div class="page-head__actions">
     {% set export_month = filters.month if filters.month else (month if not filters.desde and not filters.hasta else '') %}
@@ -54,14 +54,9 @@
     <p class="stat-card__foot">Líneas de compra con destino Pasto</p>
   </article>
   <article class="stat-card">
-    <div class="stat-card__top"><span class="stat-card__label">Salidas / egresos</span><span class="stat-card__icon stat-card__icon--amber">{{ icon('list', 20) }}</span></div>
-    <p class="stat-card__value">{{ report.salidas|num(2) }}</p>
-    <p class="stat-card__foot">Salidas y otros egresos manuales</p>
-  </article>
-  <article class="stat-card">
     <div class="stat-card__top"><span class="stat-card__label">Cercas</span><span class="stat-card__icon stat-card__icon--lagoon">{{ icon('list', 20) }}</span></div>
     <p class="stat-card__value">{{ report.cercas|num(2) }}</p>
-    <p class="stat-card__foot">Compras y egresos de cercas</p>
+    <p class="stat-card__foot">Líneas de compra con destino Cercas</p>
   </article>
   <article class="stat-card">
     <div class="stat-card__top"><span class="stat-card__label">Pica pasto (caja)</span><span class="stat-card__icon stat-card__icon--rust">{{ icon('tag', 20) }}</span></div>
@@ -75,7 +70,7 @@
     <div>
       <p class="eyebrow">Resumen</p>
       <h2>Total de egresos del periodo</h2>
-      <p class="card-sub">Compras de pasto + salidas/egresos + cercas + pica de caja. Sin doble conteo.</p>
+      <p class="card-sub">Compras de pasto + cercas + pica de caja. Sin doble conteo.</p>
     </div>
     <strong class="report-total__value">{{ report.total_egresos|num(2) }}</strong>
   </div>
@@ -115,32 +110,6 @@
 
 <section class="card">
   <div class="card-head">
-    <div><p class="eyebrow">Egresos</p><h2>Salidas y egresos manuales</h2></div>
-  </div>
-  {% if report.finance_rows %}
-  <div class="table-wrap">
-    <table class="record-table">
-      <thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Operador</th><th class="record-table__number">Monto</th></tr></thead>
-      <tbody>
-        {% for row in report.finance_rows %}
-        <tr>
-          <td>{{ row.date|fecha }}</td>
-          <td>{{ {'salida':'Salida','cercas':'Cercas','otro':'Otro'}.get(row.category, row.category) }}</td>
-          <td>{{ row.description }}{% if row.notes %}<div class="cell-sub">{{ row.notes }}</div>{% endif %}</td>
-          <td>{{ row.operator }}</td>
-          <td class="record-table__number">{{ row.amount|num(2) }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <div class="empty empty--compact"><h3>Sin salidas ni egresos manuales en el periodo</h3></div>
-  {% endif %}
-</section>
-
-<section class="card">
-  <div class="card-head">
     <div><p class="eyebrow">Pica pasto</p><h2>Gastos de pica del periodo</h2></div>
     <a class="btn btn--small btn--ghost no-print" href="{{ url_for('pasture.pica_list', month=month) }}">Ver prorrateo</a>
   </div>
@@ -168,43 +137,6 @@
   </div>
   {% else %}
   <div class="empty empty--compact"><h3>Sin gastos de pica en el periodo</h3></div>
-  {% endif %}
-</section>
-
-<section class="card">
-  <div class="card-head">
-    <div>
-      <p class="eyebrow">Producto físico</p>
-      <h2>Entradas de producto</h2>
-      <p class="card-sub">Cantidades, no montos. Se reportan aparte de los egresos.</p>
-    </div>
-    <div class="pasture-summary-chips">
-      {% for total in report.inflow_totals %}
-      <span class="chip chip--neutral">{{ total.quantity|num(2) }} {{ total.unit }} · {{ total.count }} registro{{ 's' if total.count != 1 }}</span>
-      {% else %}
-      <span class="chip chip--neutral">Sin entradas</span>
-      {% endfor %}
-    </div>
-  </div>
-  {% if report.inflows %}
-  <div class="table-wrap">
-    <table class="record-table">
-      <thead><tr><th>Fecha</th><th>Producto</th><th class="record-table__number">Cantidad</th><th>Lote</th><th>Notas</th></tr></thead>
-      <tbody>
-        {% for row in report.inflows %}
-        <tr>
-          <td>{{ row.date|fecha }}</td>
-          <td>{{ row.product }}</td>
-          <td class="record-table__number">{{ row.quantity|num(2) }} {{ row.unit }}</td>
-          <td>{{ row.lot_name or '—' }}</td>
-          <td>{{ row.notes or '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <div class="empty empty--compact"><h3>Sin entradas de producto en el periodo</h3></div>
   {% endif %}
 </section>
 

@@ -67,12 +67,6 @@ NOTICES_OK = {
     "pica_actualizado": "Gasto de pica pasto actualizado.",
     "pica_eliminado": "Gasto de pica pasto eliminado.",
     "pica_pendientes_distribuidos": "Gastos pendientes distribuidos en el periodo.",
-    "egreso_creado": "Egreso registrado.",
-    "egreso_actualizado": "Egreso actualizado.",
-    "egreso_eliminado": "Egreso eliminado.",
-    "ingreso_creado": "Entrada de producto registrada.",
-    "ingreso_actualizado": "Entrada de producto actualizada.",
-    "ingreso_eliminado": "Entrada de producto eliminada.",
     "periodo_cerrado": "Periodo cerrado.",
     "periodo_reabierto": "Periodo reabierto.",
 }

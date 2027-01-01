@@ -370,7 +370,7 @@ def test_cuts_cycles_pica_proration_residue_zero_kg_and_pending(client):
     assert blocked.status_code == 422 and "supera el stock" in blocked.get_data(as_text=True)
 
 
-def test_reports_finance_inflows_csv_and_period_close(client):
+def test_reports_csv_and_period_close(client):
     dates = _prev_dates()
     lot_id = _create_lot(client, "Potrero Reporte")
     fert_id = _create_supply(client, "Abono Reporte")
@@ -391,37 +391,19 @@ def test_reports_finance_inflows_csv_and_period_close(client):
     )
     assert cercas_purchase.status_code == 302
 
-    egreso = client.post(
-        "/pastos/finanzas/egresos/nuevo",
-        data={"date": dates["d12"], "category": "cercas", "amount": "700",
-              "description": "Postes", "notes": "", "operator": "Tester"},
-    )
-    assert egreso.status_code == 302
-    egreso2 = client.post(
-        "/pastos/finanzas/egresos/nuevo",
-        data={"date": dates["d12"], "category": "salida", "amount": "300",
-              "description": "Transporte", "notes": "", "operator": "Tester"},
-    )
-    assert egreso2.status_code == 302
     pica_purchase = _purchase(
         client,
         date_iso=dates["d10"],
         lines=[{"supply_id": fert_id, "quantity": 1, "line_cost": 400, "cost_center": "pica"}],
     )
     assert pica_purchase.status_code == 302
-    inflow = client.post(
-        "/pastos/finanzas/ingresos/nuevo",
-        data={"date": dates["d12"], "product": "Pasto fresco", "quantity": "150",
-              "unit": "kg", "lot_id": str(lot_id), "notes": "Corte", "operator": "Tester"},
-    )
-    assert inflow.status_code == 302
     _cut(client, lot_id, dates["d15"], 100)
 
     report = client.get(f"/pastos/reportes/mensual?month={dates['month']}")
     assert report.status_code == 200
     html = report.get_data(as_text=True)
-    assert "Abono Reporte" in html and "Postes" in html and "Pasto fresco" in html
-    assert "Compra" in html or "Compras de pasto" in html
+    assert "Abono Reporte" in html and "Compras de pasto" in html
+    assert "/pastos/finanzas" not in html
 
     from pasture import monthly_report
     conn = db.connect()
@@ -430,11 +412,9 @@ def test_reports_finance_inflows_csv_and_period_close(client):
     finally:
         conn.close()
     assert data["purchases_pasto"] == 2000.0
-    assert data["cercas"] == 1200.0  # compra cercas 500 + egreso cercas 700
-    assert data["salidas"] == 300.0
+    assert data["cercas"] == 500.0
     assert data["pica_cash"] == 400.0
-    assert data["total_egresos"] == 3900.0
-    assert data["inflow_totals"][0]["quantity"] == 150.0
+    assert data["total_egresos"] == 2900.0
 
     csv_month = client.get(f"/pastos/reportes/mensual.csv?month={dates['month']}")
     assert csv_month.status_code == 200
@@ -507,19 +487,6 @@ def test_pasture_pages_and_edit_forms_render(client):
     assert pica_resp.status_code == 302
     pica_id = _one("SELECT id FROM pica_expenses WHERE origin = 'directo' ORDER BY id DESC LIMIT 1")["id"]
     compra_pica_id = _one("SELECT id FROM pica_expenses WHERE origin = 'compra' ORDER BY id DESC LIMIT 1")["id"]
-    egreso_resp = client.post(
-        "/pastos/finanzas/egresos/nuevo",
-        data={"date": dates["d12"], "category": "salida", "amount": "100", "description": "Flete", "notes": ""},
-    )
-    assert egreso_resp.status_code == 302
-    egreso_id = _one("SELECT id FROM finance_movements ORDER BY id DESC LIMIT 1")["id"]
-    inflow_resp = client.post(
-        "/pastos/finanzas/ingresos/nuevo",
-        data={"date": dates["d12"], "product": "Pasto", "quantity": "50", "unit": "kg", "lot_id": str(lot_id)},
-    )
-    assert inflow_resp.status_code == 302
-    inflow_id = _one("SELECT id FROM product_inflows ORDER BY id DESC LIMIT 1")["id"]
-
     urls = [
         "/",
         "/pastos",
@@ -537,11 +504,6 @@ def test_pasture_pages_and_edit_forms_render(client):
         "/pastos/pica/nueva",
         f"/pastos/pica/{pica_id}/editar",
         f"/pastos/pica/{compra_pica_id}/editar",
-        f"/pastos/finanzas?month={dates['month']}",
-        "/pastos/finanzas/egresos/nuevo",
-        f"/pastos/finanzas/egresos/{egreso_id}/editar",
-        "/pastos/finanzas/ingresos/nuevo",
-        f"/pastos/finanzas/ingresos/{inflow_id}/editar",
         f"/pastos/reportes/mensual?month={dates['month']}",
         f"/pastos/reportes/mensual.csv?month={dates['month']}",
         f"/pastos/reportes/ciclo?lote={lot_id}",

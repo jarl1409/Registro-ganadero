@@ -356,37 +356,6 @@ CREATE TABLE IF NOT EXISTS pica_allocations (
 CREATE INDEX IF NOT EXISTS idx_pica_allocations_period_lot
     ON pica_allocations (period, lot_id);
 
-CREATE TABLE IF NOT EXISTS finance_movements (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    date TEXT NOT NULL,
-    category TEXT NOT NULL DEFAULT 'salida' CHECK (category IN ('salida', 'cercas', 'otro')),
-    amount REAL NOT NULL CHECK (amount > 0),
-    description TEXT NOT NULL DEFAULT '',
-    notes TEXT NOT NULL DEFAULT '',
-    operator TEXT NOT NULL DEFAULT 'Sin identificar',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_finance_movements_date
-    ON finance_movements (date DESC, id DESC);
-
-CREATE TABLE IF NOT EXISTS product_inflows (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    date TEXT NOT NULL,
-    product TEXT NOT NULL,
-    quantity REAL NOT NULL CHECK (quantity > 0),
-    unit TEXT NOT NULL DEFAULT 'kg',
-    lot_id INTEGER REFERENCES pasture_lots(id) ON DELETE SET NULL,
-    notes TEXT NOT NULL DEFAULT '',
-    operator TEXT NOT NULL DEFAULT 'Sin identificar',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_product_inflows_date
-    ON product_inflows (date DESC, id DESC);
-
 CREATE TABLE IF NOT EXISTS pasture_period_closes (
     period TEXT PRIMARY KEY,
     status TEXT NOT NULL DEFAULT 'closed' CHECK (status IN ('closed', 'open')),

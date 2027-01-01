@@ -11,8 +11,6 @@ import domain
 
 COST_CENTERS = ("pasto", "pica", "cercas", "general")
 PICA_KINDS = ("mantenimiento", "gasolina", "aceite", "otro")
-FINANCE_CATEGORIES = ("salida", "cercas", "otro")
-PRODUCT_UNITS = ("kg", "unidad", "L")
 ALLOWED_SUPPLY_CATEGORIES = domain.SUPPLY_CATEGORIES
 
 
@@ -532,18 +530,6 @@ def monthly_report(conn, start: str, end: str, label: str) -> dict:
         if center == "pasto":
             pasture_purchases.append(item)
 
-    finance_rows = db.fetch_all(
-        conn,
-        "SELECT * FROM finance_movements WHERE date >= ? AND date <= ? ORDER BY date DESC, id DESC",
-        (start, end),
-    )
-    finance_by_category: dict[str, float] = {}
-    for row in finance_rows:
-        cat = row["category"]
-        finance_by_category[cat] = round(
-            finance_by_category.get(cat, 0.0) + float(row["amount"] or 0), 2
-        )
-
     pica_rows = db.fetch_all(
         conn,
         """SELECT e.*, s.name AS supply_name FROM pica_expenses e
@@ -568,27 +554,9 @@ def monthly_report(conn, start: str, end: str, label: str) -> dict:
         (start, end),
     )
 
-    inflows = db.fetch_all(
-        conn,
-        """SELECT i.*, l.name AS lot_name FROM product_inflows i
-           LEFT JOIN pasture_lots l ON l.id = i.lot_id
-           WHERE i.date >= ? AND i.date <= ? ORDER BY i.date DESC, i.id DESC""",
-        (start, end),
-    )
-    inflow_totals: dict[str, dict] = {}
-    for row in inflows:
-        key = row["unit"]
-        entry = inflow_totals.setdefault(key, {"unit": key, "quantity": 0.0, "count": 0})
-        entry["quantity"] = round(entry["quantity"] + float(row["quantity"]), 4)
-        entry["count"] += 1
-
     purchases_pasto = round(purchases_by_center.get("pasto", 0.0), 2)
-    purchases_cercas = round(purchases_by_center.get("cercas", 0.0), 2)
-    salidas = round(
-        finance_by_category.get("salida", 0.0) + finance_by_category.get("otro", 0.0), 2
-    )
-    cercas = round(purchases_cercas + finance_by_category.get("cercas", 0.0), 2)
-    total_egresos = round(purchases_pasto + salidas + cercas + pica_cash, 2)
+    cercas = round(purchases_by_center.get("cercas", 0.0), 2)
+    total_egresos = round(purchases_pasto + cercas + pica_cash, 2)
 
     closed = period_is_closed(conn, start[:7]) if start[:7] == end[:7] else False
 
@@ -601,16 +569,12 @@ def monthly_report(conn, start: str, end: str, label: str) -> dict:
         "purchases_pasto": purchases_pasto,
         "purchases_by_center": purchases_by_center,
         "pasture_purchases": pasture_purchases,
-        "salidas": salidas,
         "cercas": cercas,
         "pica_cash": pica_cash,
         "pica_stock_cost": pica_stock_cost,
         "total_egresos": total_egresos,
-        "finance_rows": finance_rows,
         "pica_rows": pica_rows,
         "pending_pica": pending_pica,
-        "inflows": inflows,
-        "inflow_totals": list(inflow_totals.values()),
     }
 
 

@@ -205,7 +205,7 @@ def test_init_db_migrates_pasture_schema_and_seeds_lots_once(tmp_path, monkeypat
     assert [lot["name"] for lot in lots] == [f"Lote {i}" for i in range(1, 21)]
     assert all(lot["active"] == 1 and lot["area_m2"] == 0 for lot in lots)
     assert "seed_pasture_lots" in {m["name"] for m in migrations}
-    assert {"pasture_cuts", "pica_allocations", "finance_movements", "operation_audit"} <= tables
+    assert {"pasture_cuts", "pica_allocations", "operation_audit"} <= tables
 
     db.init_db()
     verified = db.connect()
