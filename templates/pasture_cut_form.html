@@ -63,7 +63,7 @@
       <input id="cut-factor" name="conversion_factor" type="number" inputmode="decimal" step="0.0001" min="0.0001"
              value="{{ form.conversion_factor }}" placeholder="1" class="{% if errors.get('conversion_factor') %}is-invalid{% endif %}">
       {% if errors.get('conversion_factor') %}<p class="field-error">{{ errors.conversion_factor }}</p>{% endif %}
-      <p class="field-help">Kg producidos = kg registrados × factor. Deja 1 si no aplica.</p>
+      <p class="field-help">Ejemplo: 3 carritos de ~110 kg = 330 kg. Puedes escribir 330 y dejar el factor en 1, o escribir 3 y poner 110 como factor. Si ya tienes el peso en kg, deja 1.</p>
     </div>
   </div>
 
@@ -89,12 +89,17 @@
       <label for="cut-operator">Operador</label>
       <input id="cut-operator" name="operator" type="text" maxlength="120" value="{{ form.operator }}" data-operator-autofill autocomplete="off">
     </div>
+    {% if show_correction_reason or errors.get('correction_reason') %}
     <div class="field">
-      <label for="cut-reason">Motivo de corrección <span class="field-optional">opcional, obligatorio en periodo cerrado</span></label>
+      <label for="cut-reason">Motivo de corrección <span class="field-optional">obligatorio en periodo cerrado</span></label>
       <input id="cut-reason" name="correction_reason" type="text" maxlength="300"
              value="{{ form.correction_reason }}" class="{% if errors.get('correction_reason') %}is-invalid{% endif %}">
       {% if errors.get('correction_reason') %}<p class="field-error">{{ errors.correction_reason }}</p>{% endif %}
+      <p class="field-help">El periodo está cerrado: explica por qué se corrige este corte. Queda auditado.</p>
     </div>
+    {% else %}
+    <input type="hidden" name="correction_reason" value="">
+    {% endif %}
   </div>
 
   <div class="field">

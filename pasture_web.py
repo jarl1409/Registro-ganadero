@@ -401,6 +401,10 @@ def _cut_form_from_request(form):
     }
 
 
+def _cut_period_closed(conn, *dates) -> bool:
+    return bool(pasture.closed_periods_in(conn, [d for d in dates if d]))
+
+
 def _cut_form_context(conn, **overrides):
     context = {
         "active": "pasture",
@@ -408,6 +412,7 @@ def _cut_form_context(conn, **overrides):
         "lots": pasture.list_lots(conn),
         "cut": None,
         "mode": "new",
+        "show_correction_reason": False,
         "form": {
             "lot_id": "", "date": date.today().isoformat(), "kg_green": "",
             "conversion_factor": "1", "dry_matter_pct": "", "waste_pct": "",
@@ -484,7 +489,10 @@ def cut_edit(cut_id: int):
         }
         return render_template(
             "pasture_cut_form.html",
-            **_cut_form_context(conn, cut=cut, mode="edit", form=form),
+            **_cut_form_context(
+                conn, cut=cut, mode="edit", form=form,
+                show_correction_reason=_cut_period_closed(conn, cut["date"]),
+            ),
         )
     data, errors = _validate_cut(conn, request.form)
     if not errors:
@@ -497,7 +505,12 @@ def cut_edit(cut_id: int):
         form = _cut_form_from_request(request.form)
         return render_template(
             "pasture_cut_form.html",
-            **_cut_form_context(conn, cut=cut, mode="edit", form=form, errors=errors),
+            **_cut_form_context(
+                conn, cut=cut, mode="edit", form=form, errors=errors,
+                show_correction_reason=_cut_period_closed(
+                    conn, cut["date"], request.form.get("date", "")
+                ),
+            ),
         ), 422
     timestamp = domain.now_iso()
     old_month = pasture.month_of(cut["date"])
@@ -528,7 +541,12 @@ def cut_edit(cut_id: int):
         form = _cut_form_from_request(request.form)
         return render_template(
             "pasture_cut_form.html",
-            **_cut_form_context(conn, cut=cut, mode="edit", form=form, errors=errors),
+            **_cut_form_context(
+                conn, cut=cut, mode="edit", form=form, errors=errors,
+                show_correction_reason=_cut_period_closed(
+                    conn, cut["date"], request.form.get("date", "")
+                ),
+            ),
         ), 422
     return redirect(url_for("pasture.lot_detail", lot_id=data["lot_id"], ok="corte_actualizado"))
 
