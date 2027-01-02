@@ -4,6 +4,7 @@ import re
 from datetime import date, timedelta
 
 import db
+import pytest
 from werkzeug.datastructures import MultiDict
 
 
@@ -547,3 +548,22 @@ def test_lot_mobile_cards_and_fertilizer_cost_breakdown(client):
     assert "Costo unitario ($)" in detail
     assert "$ 5.000,00" in detail or "5.000,00" in detail
     assert "Al registrar el próximo corte" in detail
+
+
+@pytest.mark.parametrize(
+    ("url", "tab"),
+    [
+        ("/pastos", "resumen"),
+        ("/pastos/cortes", "cortes"),
+        ("/pastos/fertilizaciones", "aplicaciones"),
+        ("/pastos/pica", "pica"),
+        ("/pastos/reportes/mensual", "reportes"),
+    ],
+)
+def test_pasture_tabs_mark_current_page(client, url, tab):
+    response = client.get(url)
+    assert response.status_code == 200
+    bar = response.get_data(as_text=True).split('class="pasture-tabs"', 1)[1].split("</div>", 1)[0]
+    current = re.findall(r'data-pasture-tab="(\w+)" aria-current="page"', bar)
+    assert current == [tab]
+    assert bar.count("is-active") == 1

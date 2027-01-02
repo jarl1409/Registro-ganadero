@@ -67,6 +67,22 @@
     }
   }
 
+  function bindOperatorInputs() {
+    var autofillInputs = document.querySelectorAll("input[data-operator-autofill]");
+    for (var k = 0; k < autofillInputs.length; k += 1) {
+      autofillInputs[k].addEventListener("input", function (event) {
+        var input = event.currentTarget;
+        input.dataset.operatorTouched = "1";
+        var value = input.value.replace(/\s+/g, " ").trim().slice(0, 100);
+        if (value) {
+          saveOperator(value);
+          paintOperator();
+        }
+        refreshQuickOperatorDisplays();
+      });
+    }
+  }
+
   function setupOperator() {
     paintOperator();
     fillOperatorInputs();
@@ -99,19 +115,7 @@
       });
     }
 
-    var autofillInputs = document.querySelectorAll("input[data-operator-autofill]");
-    for (var k = 0; k < autofillInputs.length; k += 1) {
-      autofillInputs[k].addEventListener("input", function (event) {
-        var input = event.currentTarget;
-        input.dataset.operatorTouched = "1";
-        var value = input.value.replace(/\s+/g, " ").trim().slice(0, 100);
-        if (value) {
-          saveOperator(value);
-          paintOperator();
-        }
-        refreshQuickOperatorDisplays();
-      });
-    }
+    bindOperatorInputs();
   }
 
   function setupQuickDate() {
@@ -2435,6 +2439,13 @@
   } else {
     boot();
   }
+
+  /* Pastos reemplaza #contenido sin recargar: los nodos nuevos necesitan sus eventos. */
+  document.addEventListener("manantial:contenido", function () {
+    fillOperatorInputs();
+    bindOperatorInputs();
+    setupNotices();
+  });
 
   window.addEventListener("pageshow", function () {
     var forms = document.querySelectorAll("form[data-submitting]");

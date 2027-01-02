@@ -555,11 +555,349 @@
     });
   }
 
-  function init() {
+  /* ---------------------------------------------------------------------
+   * Pestañas de Pastos sin recarga
+   * ------------------------------------------------------------------- */
+  var SCROLL_SAVE_MS = 250;
+  var renderedPage = "";
+  var pendingRequest = null;
+  var scrollTimer = null;
+
+  function pageKey(url) {
+    return url.pathname + url.search;
+  }
+
+  function currentUrl() {
+    return new window.URL(window.location.href);
+  }
+
+  function tabsBar() {
+    return document.querySelector(".pasture-tabs");
+  }
+
+  function withoutSmoothScroll(action) {
+    var root = document.documentElement;
+    var previous = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    action();
+    root.style.scrollBehavior = previous;
+  }
+
+  /* Si la página nueva es más corta, se agrega el alto justo para no perder la posición. */
+  function scrollToY(y) {
+    var main = document.getElementById("contenido");
+    var target = Math.max(0, y);
+    main.style.minHeight = "";
+    var root = document.documentElement;
+    if (root.scrollHeight - window.innerHeight < target) {
+      /* scrollHeight nunca baja del alto de la ventana: se mide con alto de sobra. */
+      main.style.minHeight = window.innerHeight + target + "px";
+      var extra = root.scrollHeight - window.innerHeight - target;
+      main.style.minHeight = Math.ceil(main.offsetHeight - extra) + "px";
+    }
+    withoutSmoothScroll(function () {
+      window.scrollTo(window.pageXOffset, target);
+    });
+  }
+
+  function jumpToHash(hash) {
+    var target = hash.length > 1 ? document.getElementById(hash.slice(1)) : null;
+    if (!target) {
+      return false;
+    }
+    /* scrollIntoView respeta el scroll-padding-top definido en la hoja de estilos. */
+    withoutSmoothScroll(function () {
+      target.scrollIntoView({ block: "start" });
+    });
+    return true;
+  }
+
+  function markActiveTab(active) {
+    var links = tabsBar().querySelectorAll("a");
+    for (var i = 0; i < links.length; i += 1) {
+      links[i].classList.toggle("is-active", links[i] === active);
+      if (links[i] === active) {
+        links[i].setAttribute("aria-current", "page");
+      } else {
+        links[i].removeAttribute("aria-current");
+      }
+    }
+  }
+
+  function tabByName(name) {
+    return tabsBar().querySelector('[data-pasture-tab="' + name + '"]');
+  }
+
+  /* El servidor no recibe #lotes, así que Resumen y Lotes se distinguen aquí. */
+  function syncActiveTab(url) {
+    var summary = tabByName("resumen");
+    var lots = tabByName("lotes");
+    var active = tabByName(tabsBar().getAttribute("data-active-tab"));
+    if (summary && lots && url.pathname === summary.pathname) {
+      active = url.hash === lots.hash ? lots : summary;
+    }
+    if (active) {
+      markActiveTab(active);
+    }
+  }
+
+  function centerActiveTab(smooth) {
+    var bar = tabsBar();
+    var active = bar.querySelector(".is-active");
+    if (!active || bar.scrollWidth <= bar.clientWidth) {
+      return;
+    }
+    var barBox = bar.getBoundingClientRect();
+    var box = active.getBoundingClientRect();
+    var left =
+      bar.scrollLeft + (box.left + box.width / 2) - (barBox.left + barBox.width / 2);
+    var reduced =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (smooth && !reduced && "scrollBehavior" in bar.style) {
+      bar.scrollTo({ left: left, behavior: "smooth" });
+    } else {
+      bar.scrollLeft = left;
+    }
+  }
+
+  function saveScroll() {
+    window.clearTimeout(scrollTimer);
+    scrollTimer = null;
+    /* Mientras carga un popstate, la entrada actual aún no es la que se ve. */
+    if (pageKey(currentUrl()) !== renderedPage) {
+      return;
+    }
+    try {
+      window.history.replaceState({ pastureY: window.pageYOffset }, "");
+    } catch (error) {
+      /* Safari limita la frecuencia de replaceState. */
+    }
+  }
+
+  function savedScroll(state) {
+    return state && typeof state.pastureY === "number" ? state.pastureY : null;
+  }
+
+  function cancelPending() {
+    if (pendingRequest) {
+      pendingRequest.abort();
+      pendingRequest = null;
+    }
+    document.getElementById("contenido").removeAttribute("aria-busy");
+  }
+
+  function navigateNormally(url) {
+    if (pageKey(url) === pageKey(currentUrl())) {
+      /* Con la misma ruta, assign() solo movería el ancla. */
+      window.history.replaceState(null, "", url.href);
+      window.location.reload();
+    } else {
+      window.location.assign(url.href);
+    }
+  }
+
+  function swapContent(doc) {
+    var main = document.getElementById("contenido");
+    var oldBar = tabsBar();
+    var hadFocus = oldBar.contains(document.activeElement);
+    var stripLeft = oldBar.scrollLeft;
+    var canvas = document.getElementById("pastureCycleChart");
+    var chart = canvas && window.Chart ? window.Chart.getChart(canvas) : null;
+    if (chart) {
+      chart.destroy();
+    }
+
+    var fragment = document.createDocumentFragment();
+    var next = doc.getElementById("contenido");
+    while (next.firstChild) {
+      fragment.appendChild(document.adoptNode(next.firstChild));
+    }
+    main.textContent = "";
+    main.appendChild(fragment);
+    document.title = doc.title;
+    tabsBar().scrollLeft = stripLeft;
+
+    /* "Ingresar para editar" vuelve a la página actual y vive fuera de #contenido. */
+    var login = document.querySelector('.nav a[href*="/acceso-edicion"]');
+    var nextLogin = doc.querySelector('.nav a[href*="/acceso-edicion"]');
+    if (login && nextLogin) {
+      login.setAttribute("href", nextLogin.getAttribute("href"));
+    }
+
+    setupContent();
+    document.dispatchEvent(new CustomEvent("manantial:contenido"));
+    return hadFocus;
+  }
+
+  function loadPage(url, done) {
+    cancelPending();
+    var request = new AbortController();
+    pendingRequest = request;
+    document.getElementById("contenido").setAttribute("aria-busy", "true");
+    window
+      .fetch(pageKey(url), { credentials: "same-origin", signal: request.signal })
+      .then(function (response) {
+        if (!response.ok || response.redirected) {
+          throw new Error("HTTP " + response.status);
+        }
+        return response.text();
+      })
+      .then(function (html) {
+        if (pendingRequest !== request) {
+          return;
+        }
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        /* Sin señal, el service worker puede responder con otra página. */
+        if (!doc.querySelector("#contenido .pasture-tabs")) {
+          throw new Error("Respuesta inesperada");
+        }
+        if (doc.getElementById("pastureCycleChart") && !window.Chart) {
+          throw new Error("Falta la librería de gráficas");
+        }
+        done(doc);
+        cancelPending();
+      })
+      .catch(function () {
+        if (pendingRequest !== request) {
+          return;
+        }
+        cancelPending();
+        navigateNormally(url);
+      });
+  }
+
+  function showTab(url, doc) {
+    var top = tabsBar().getBoundingClientRect().top;
+    var hadFocus = false;
+    saveScroll();
+    if (doc) {
+      hadFocus = swapContent(doc);
+      renderedPage = pageKey(url);
+    }
+    if (url.href !== window.location.href) {
+      window.history.pushState(null, "", url.href);
+    }
+    syncActiveTab(url);
+    if (!jumpToHash(url.hash)) {
+      scrollToY(window.pageYOffset + tabsBar().getBoundingClientRect().top - top);
+    }
+    centerActiveTab(true);
+    if (hadFocus) {
+      var active = tabsBar().querySelector(".is-active");
+      if (active) {
+        active.focus({ preventScroll: true });
+      }
+    }
+    saveScroll();
+  }
+
+  function onTabClick(event) {
+    var link =
+      event.target && event.target.closest
+        ? event.target.closest(".pasture-tabs a")
+        : null;
+    if (
+      !link ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      (link.target && link.target !== "_self") ||
+      link.origin !== window.location.origin
+    ) {
+      return;
+    }
+    event.preventDefault();
+    var url = new window.URL(link.href);
+    markActiveTab(link);
+    centerActiveTab(true);
+    /* Resumen y Lotes comparten página: entre ellas no hace falta pedir nada. */
+    if (pageKey(url) === renderedPage && url.hash !== window.location.hash) {
+      cancelPending();
+      showTab(url, null);
+      return;
+    }
+    loadPage(url, function (doc) {
+      showTab(url, doc);
+    });
+  }
+
+  function onPopState(event) {
+    window.clearTimeout(scrollTimer);
+    scrollTimer = null;
+    var url = currentUrl();
+    var y = savedScroll(event.state);
+
+    function settle() {
+      syncActiveTab(url);
+      if (y !== null) {
+        scrollToY(y);
+      } else {
+        jumpToHash(url.hash);
+      }
+      centerActiveTab(true);
+    }
+
+    if (pageKey(url) === renderedPage) {
+      cancelPending();
+      settle();
+      return;
+    }
+    loadPage(url, function (doc) {
+      swapContent(doc);
+      renderedPage = pageKey(url);
+      settle();
+    });
+  }
+
+  function setupTabs() {
+    if (!tabsBar()) {
+      return;
+    }
+    var url = currentUrl();
+    syncActiveTab(url);
+    centerActiveTab(false);
+    if (
+      !window.fetch ||
+      !window.DOMParser ||
+      !window.AbortController ||
+      !window.history.pushState ||
+      !("scrollRestoration" in window.history)
+    ) {
+      return;
+    }
+    renderedPage = pageKey(url);
+    /* El contenido llega después de popstate: la posición se restaura a mano. */
+    window.history.scrollRestoration = "manual";
+    var y = savedScroll(window.history.state);
+    if (y !== null) {
+      scrollToY(y);
+    }
+    document.addEventListener("click", onTabClick);
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener(
+      "scroll",
+      function () {
+        window.clearTimeout(scrollTimer);
+        scrollTimer = window.setTimeout(saveScroll, SCROLL_SAVE_MS);
+      },
+      { passive: true }
+    );
+  }
+
+  function setupContent() {
     setupApplicationForm();
     setupPicaForm();
     setupPrint();
     setupCycleChart();
+  }
+
+  function init() {
+    setupContent();
+    setupTabs();
   }
 
   if (document.readyState === "loading") {

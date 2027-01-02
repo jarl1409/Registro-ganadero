@@ -6158,6 +6158,18 @@ form.is-offline-queued {
    Pastos · costos de producción
    -------------------------------------------------------------------------- */
 
+/* Sin animación: #lotes debe aparecer directo, no arrastrarse desde arriba. */
+html:has(.pasture-tabs) {
+  scroll-behavior: auto;
+}
+
+/* Por debajo de 920px la barra superior no es fija: no hay que reservarle espacio. */
+@media (max-width: 920px) {
+  html:has(.pasture-tabs) {
+    scroll-padding-top: 14px;
+  }
+}
+
 .pasture-tabs {
   display: flex;
   flex-wrap: wrap;
